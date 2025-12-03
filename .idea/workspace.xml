@@ -4,36 +4,8 @@
     <option name="autoReloadType" value="SELECTIVE" />
   </component>
   <component name="ChangeListManager">
-    <list default="true" id="7f8b668e-ebe7-4572-9f33-6da21a614aa8" name="Changes" comment="">
-      <change afterPath="$PROJECT_DIR$/src/main/java/com/zlf/dto/EqbBeanInfo.java" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/src/main/java/org/springframework/amqp/rabbit/config/AbstractRetryOperationsInterceptorFactoryBean.java" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/src/main/java/org/springframework/amqp/rabbit/core/RabbitAdmin.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/.idea/codeStyles/Project.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/codeStyles/Project.xml" afterDir="false" />
+    <list default="true" id="7f8b668e-ebe7-4572-9f33-6da21a614aa8" name="Changes" comment="v2版本重构升级">
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/README.md" beforeDir="false" afterPath="$PROJECT_DIR$/README.md" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/pom.xml" beforeDir="false" afterPath="$PROJECT_DIR$/pom.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/java/com/zlf/config/ExchangeQueueConfig.java" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/java/com/zlf/config/ExchangeQueueProperties.java" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/java/com/zlf/config/RabbitProperties.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/zlf/config/RabbitProperties.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/java/com/zlf/constants/ZlfMqRegistrarBeanNamePrefix.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/zlf/constants/ZlfMqRegistrarBeanNamePrefix.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/java/com/zlf/dto/ExchangeQueueDto.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/zlf/dto/ExchangeQueueDto.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/java/com/zlf/service/RabbitService.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/zlf/service/RabbitService.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/java/com/zlf/starter/RabbitAutoConfiguration.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/zlf/starter/RabbitAutoConfiguration.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/java/com/zlf/starter/ZlfRabbitMqRegistrar.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/zlf/starter/ZlfRabbitMqRegistrar.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/resources/META-INF/spring.factories" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/resources/META-INF/spring.factories" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/resources/images/error.direct + 一个下标 和 error.queue+ 一个下标 的绑定关系.png" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/resources/images/error.direct + 一个下标，类型、路由键是固定.png" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/resources/images/zlf.delay.test1交换和delay.test1队列的绑定关系.png" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/resources/images/zlf.delay.test1交换机.png" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/resources/images/zlf.delay.test2交换机和delay.test2绑定关系.png" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/resources/images/zlf.delay.test2交换机：(ttl + 死信队列).png" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/resources/images/zlf.delay.test3交换机.png" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/resources/images/zlf.delay.test3交换机delay.test3的绑定关系.png" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/resources/images/zlf.dlx-test1交换机：(死信交换机).png" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/resources/images/zlf.dlx-test1死信交换机和dlx-test1绑定关系.png" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/resources/images/zlf.normal.test1交换机和normal.test1的绑定关系.png" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/resources/images/zlf.normal.test1交换机（普通交换机）.png" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/resources/rabbitmq-spring-boot-start配置使用手册.md" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/resources/rabbitmq-spring-boot-start配置使用手册.md" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -159,18 +131,48 @@
       <updated>1710048158472</updated>
       <workItem from="1710505520672" duration="1209000" />
       <workItem from="1710514928017" duration="402000" />
-      <workItem from="1764774940820" duration="1062000" />
+      <workItem from="1764774940820" duration="1686000" />
     </task>
+    <task id="LOCAL-00001" summary="v2版本重构升级">
+      <created>1764776031033</created>
+      <option name="number" value="00001" />
+      <option name="presentableId" value="LOCAL-00001" />
+      <option name="project" value="LOCAL" />
+      <updated>1764776031033</updated>
+    </task>
+    <task id="LOCAL-00002" summary="v2版本重构升级">
+      <created>1764776260780</created>
+      <option name="number" value="00002" />
+      <option name="presentableId" value="LOCAL-00002" />
+      <option name="project" value="LOCAL" />
+      <updated>1764776260780</updated>
+    </task>
+    <option name="localTasksCounter" value="3" />
     <servers />
   </component>
   <component name="TypeScriptGeneratedFilesManager">
     <option name="version" value="1" />
   </component>
+  <component name="Vcs.Log.Tabs.Properties">
+    <option name="TAB_STATES">
+      <map>
+        <entry key="MAIN">
+          <value>
+            <State />
+          </value>
+        </entry>
+      </map>
+    </option>
+  </component>
+  <component name="VcsManagerConfiguration">
+    <MESSAGE value="v2版本重构升级" />
+    <option name="LAST_COMMIT_MESSAGE" value="v2版本重构升级" />
+  </component>
   <component name="WindowStateProjectService">
-    <state x="92" y="92" width="1736" height="866" key="DiffContextDialog" timestamp="1764775706435">
+    <state x="92" y="92" width="1736" height="866" key="DiffContextDialog" timestamp="1764776302346">
       <screen x="0" y="0" width="1920" height="1050" />
     </state>
-    <state x="92" y="92" width="1736" height="866" key="DiffContextDialog/0.0.1920.1050@0.0.1920.1050" timestamp="1764775706435" />
+    <state x="92" y="92" width="1736" height="866" key="DiffContextDialog/0.0.1920.1050@0.0.1920.1050" timestamp="1764776302346" />
     <state x="590" y="112" key="FileChooserDialogImpl" timestamp="1764775720507">
       <screen x="0" y="0" width="1920" height="1050" />
     </state>
@@ -199,6 +201,10 @@
       <screen x="0" y="0" width="1920" height="1050" />
     </state>
     <state x="102" y="0" key="SettingsEditor/0.0.1920.1050@0.0.1920.1050" timestamp="1764775525032" />
+    <state x="252" y="48" key="Vcs.Push.Dialog.v2" timestamp="1764776309573">
+      <screen x="0" y="0" width="1920" height="1050" />
+    </state>
+    <state x="252" y="48" key="Vcs.Push.Dialog.v2/0.0.1920.1050@0.0.1920.1050" timestamp="1764776309573" />
     <state x="509" y="75" key="VcsDiffUtil.ChangesDialog" timestamp="1764776216703">
       <screen x="0" y="0" width="1920" height="1050" />
     </state>
