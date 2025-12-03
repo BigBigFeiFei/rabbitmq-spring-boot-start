@@ -5,8 +5,35 @@
   </component>
   <component name="ChangeListManager">
     <list default="true" id="7f8b668e-ebe7-4572-9f33-6da21a614aa8" name="Changes" comment="">
+      <change afterPath="$PROJECT_DIR$/src/main/java/com/zlf/dto/EqbBeanInfo.java" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/src/main/java/org/springframework/amqp/rabbit/config/AbstractRetryOperationsInterceptorFactoryBean.java" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/src/main/java/org/springframework/amqp/rabbit/core/RabbitAdmin.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/.idea/codeStyles/Project.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/codeStyles/Project.xml" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/README.md" beforeDir="false" afterPath="$PROJECT_DIR$/README.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/pom.xml" beforeDir="false" afterPath="$PROJECT_DIR$/pom.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/main/java/com/zlf/config/ExchangeQueueConfig.java" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/main/java/com/zlf/config/ExchangeQueueProperties.java" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/main/java/com/zlf/config/RabbitProperties.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/zlf/config/RabbitProperties.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/main/java/com/zlf/constants/ZlfMqRegistrarBeanNamePrefix.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/zlf/constants/ZlfMqRegistrarBeanNamePrefix.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/main/java/com/zlf/dto/ExchangeQueueDto.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/zlf/dto/ExchangeQueueDto.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/main/java/com/zlf/service/RabbitService.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/zlf/service/RabbitService.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/main/java/com/zlf/starter/RabbitAutoConfiguration.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/zlf/starter/RabbitAutoConfiguration.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/main/java/com/zlf/starter/ZlfRabbitMqRegistrar.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/com/zlf/starter/ZlfRabbitMqRegistrar.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/main/resources/META-INF/spring.factories" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/resources/META-INF/spring.factories" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/main/resources/images/error.direct + 一个下标 和 error.queue+ 一个下标 的绑定关系.png" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/main/resources/images/error.direct + 一个下标，类型、路由键是固定.png" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/main/resources/images/zlf.delay.test1交换和delay.test1队列的绑定关系.png" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/main/resources/images/zlf.delay.test1交换机.png" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/main/resources/images/zlf.delay.test2交换机和delay.test2绑定关系.png" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/main/resources/images/zlf.delay.test2交换机：(ttl + 死信队列).png" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/main/resources/images/zlf.delay.test3交换机.png" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/main/resources/images/zlf.delay.test3交换机delay.test3的绑定关系.png" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/main/resources/images/zlf.dlx-test1交换机：(死信交换机).png" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/main/resources/images/zlf.dlx-test1死信交换机和dlx-test1绑定关系.png" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/main/resources/images/zlf.normal.test1交换机和normal.test1的绑定关系.png" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/main/resources/images/zlf.normal.test1交换机（普通交换机）.png" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/main/resources/rabbitmq-spring-boot-start配置使用手册.md" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/resources/rabbitmq-spring-boot-start配置使用手册.md" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -22,7 +49,37 @@
     </option>
   </component>
   <component name="Git.Settings">
+    <option name="RECENT_BRANCH_BY_REPOSITORY">
+      <map>
+        <entry key="$PROJECT_DIR$" value="master" />
+      </map>
+    </option>
     <option name="RECENT_GIT_ROOT_PATH" value="$PROJECT_DIR$" />
+  </component>
+  <component name="GitToolBoxStore">
+    <option name="recentBranches">
+      <RecentBranches>
+        <option name="branchesForRepo">
+          <list>
+            <RecentBranchesForRepo>
+              <option name="branches">
+                <list>
+                  <RecentBranch>
+                    <option name="branchName" value="v2" />
+                    <option name="lastUsedInstant" value="1764774981" />
+                  </RecentBranch>
+                  <RecentBranch>
+                    <option name="branchName" value="master" />
+                    <option name="lastUsedInstant" value="1764774980" />
+                  </RecentBranch>
+                </list>
+              </option>
+              <option name="repositoryRootUrl" value="file://$PROJECT_DIR$" />
+            </RecentBranchesForRepo>
+          </list>
+        </option>
+      </RecentBranches>
+    </option>
   </component>
   <component name="MarkdownSettingsMigration">
     <option name="stateVersion" value="1" />
@@ -31,39 +88,50 @@
     <option name="generalSettings">
       <MavenGeneralSettings>
         <option name="localRepository" value="D:\Maven\repository" />
-        <option name="userSettingsFile" value="D:\Maven\apache-maven-3.6.3\conf\settings.xml" />
+        <option name="userSettingsFile" value="F:\apache-maven-3.3.9-2\conf\settings.xml" />
       </MavenGeneralSettings>
+    </option>
+    <option name="importingSettings">
+      <MavenImportingSettings>
+        <option name="importAutomatically" value="true" />
+      </MavenImportingSettings>
     </option>
   </component>
   <component name="ProjectCodeStyleSettingsMigration">
     <option name="version" value="2" />
   </component>
   <component name="ProjectId" id="2dU25vNwfNvIrMY1Vba2tTDGG4r" />
+  <component name="ProjectLevelVcsManager">
+    <ConfirmationsSetting value="2" id="Add" />
+  </component>
   <component name="ProjectViewState">
     <option name="hideEmptyMiddlePackages" value="true" />
+    <option name="showExcludedFiles" value="true" />
     <option name="showLibraryContents" value="true" />
   </component>
   <component name="PropertiesComponent">
     <property name="RunOnceActivity.ShowReadmeOnStart" value="true" />
     <property name="WebServerToolWindowFactoryState" value="false" />
     <property name="aspect.path.notification.shown" value="true" />
-    <property name="last_opened_file_path" value="F:/my-project - gitee/rabbitmq-spring-boot-start" />
+    <property name="last_opened_file_path" value="F:/my-project-gitee/rabbitmq-spring-boot-start" />
+    <property name="settings.editor.selected.configurable" value="MavenSettings" />
   </component>
   <component name="RebelAgentSelection">
     <selection>jr</selection>
   </component>
   <component name="RecentsManager">
-    <key name="CopyFile.RECENT_KEYS">
-      <recent name="D:\dy-workspace\rabbitmq-spring-boot-start\src\main\resources" />
-      <recent name="D:\dy-workspace\rabbitmq-spring-boot-start\src\main\resources\META-INF" />
-      <recent name="D:\dy-workspace\rabbitmq-spring-boot-start\src\main\resources\images" />
-      <recent name="D:\dy-workspace\rabbitmq-spring-boot-start\src\main\java\com\zlf\enums" />
-    </key>
     <key name="CopyClassDialog.RECENTS_KEY">
       <recent name="com.zlf.listener" />
       <recent name="com.zlf.enums" />
       <recent name="com.zlf.utils" />
       <recent name="com.zlf.starter" />
+    </key>
+    <key name="CopyFile.RECENT_KEYS">
+      <recent name="F:\my-project\rabbitmq-spring-boot-start" />
+      <recent name="F:\my-project\rabbitmq-spring-boot-start\src\main" />
+      <recent name="D:\dy-workspace\rabbitmq-spring-boot-start\src\main\resources" />
+      <recent name="D:\dy-workspace\rabbitmq-spring-boot-start\src\main\resources\META-INF" />
+      <recent name="D:\dy-workspace\rabbitmq-spring-boot-start\src\main\resources\images" />
     </key>
   </component>
   <component name="ServiceViewManager">
@@ -91,6 +159,7 @@
       <updated>1710048158472</updated>
       <workItem from="1710505520672" duration="1209000" />
       <workItem from="1710514928017" duration="402000" />
+      <workItem from="1764774940820" duration="1062000" />
     </task>
     <servers />
   </component>
@@ -98,20 +167,37 @@
     <option name="version" value="1" />
   </component>
   <component name="WindowStateProjectService">
-    <state x="549" y="176" key="FileChooserDialogImpl" timestamp="1710515033831">
-      <screen x="0" y="0" width="1536" height="834" />
+    <state x="92" y="92" width="1736" height="866" key="DiffContextDialog" timestamp="1764775706435">
+      <screen x="0" y="0" width="1920" height="1050" />
     </state>
-    <state x="549" y="176" key="FileChooserDialogImpl/0.0.1536.834@0.0.1536.834" timestamp="1710515033831" />
-  </component>
-  <component name="XDebuggerManager">
-    <breakpoint-manager>
-      <breakpoints>
-        <line-breakpoint enabled="true" type="java-line">
-          <url>file://$PROJECT_DIR$/src/main/java/com/zlf/starter/ZlfRabbitMqRegistrar.java</url>
-          <line>266</line>
-          <option name="timeStamp" value="2" />
-        </line-breakpoint>
-      </breakpoints>
-    </breakpoint-manager>
+    <state x="92" y="92" width="1736" height="866" key="DiffContextDialog/0.0.1920.1050@0.0.1920.1050" timestamp="1764775706435" />
+    <state x="590" y="112" key="FileChooserDialogImpl" timestamp="1764775720507">
+      <screen x="0" y="0" width="1920" height="1050" />
+    </state>
+    <state x="590" y="112" key="FileChooserDialogImpl/0.0.1920.1050@0.0.1920.1050" timestamp="1764775720507" />
+    <state width="1845" height="409" key="GridCell.Tab.0.bottom" timestamp="1764775988089">
+      <screen x="0" y="0" width="1920" height="1050" />
+    </state>
+    <state width="1845" height="409" key="GridCell.Tab.0.bottom/0.0.1920.1050@0.0.1920.1050" timestamp="1764775988089" />
+    <state width="1845" height="409" key="GridCell.Tab.0.center" timestamp="1764775988088">
+      <screen x="0" y="0" width="1920" height="1050" />
+    </state>
+    <state width="1845" height="409" key="GridCell.Tab.0.center/0.0.1920.1050@0.0.1920.1050" timestamp="1764775988088" />
+    <state width="1845" height="409" key="GridCell.Tab.0.left" timestamp="1764775988088">
+      <screen x="0" y="0" width="1920" height="1050" />
+    </state>
+    <state width="1845" height="409" key="GridCell.Tab.0.left/0.0.1920.1050@0.0.1920.1050" timestamp="1764775988088" />
+    <state width="1845" height="409" key="GridCell.Tab.0.right" timestamp="1764775988088">
+      <screen x="0" y="0" width="1920" height="1050" />
+    </state>
+    <state width="1845" height="409" key="GridCell.Tab.0.right/0.0.1920.1050@0.0.1920.1050" timestamp="1764775988088" />
+    <state x="494" y="34" key="RollbackChangesDialog" timestamp="1764775703175">
+      <screen x="0" y="0" width="1920" height="1050" />
+    </state>
+    <state x="494" y="34" key="RollbackChangesDialog/0.0.1920.1050@0.0.1920.1050" timestamp="1764775703175" />
+    <state x="102" y="0" key="SettingsEditor" timestamp="1764775525032">
+      <screen x="0" y="0" width="1920" height="1050" />
+    </state>
+    <state x="102" y="0" key="SettingsEditor/0.0.1920.1050@0.0.1920.1050" timestamp="1764775525032" />
   </component>
 </project>

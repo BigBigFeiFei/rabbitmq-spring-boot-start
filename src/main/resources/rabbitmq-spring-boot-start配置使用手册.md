@@ -26,157 +26,77 @@ zlf:
       ## 如果virtual-host不同,在配置一个即可,addresses不同也是可以在配置,eqps的下标以之对应上即可
       - rabbitmq:
         virtual-host: /dyict-uat
-        addresses: 192.168.40.61
+        addresses: ip
         port: 5672
         username: "admin"
         password: "admin"
-      - rabbitmq:
-        virtual-host: /test
-        addresses: 192.168.40.60
-        port: 5672
-        username: "admin"
-        password: "admin"
-      - rabbitmq:
-        virtual-host: /test2
-        addresses: 192.168.40.60
-        port: 5672
-        username: "admin"
-        password: "admin"
-    eqps:
-        ## 下标递增且唯一
-        - index: 0
-          eqs:
-            - function-type: Delay
-              delay-type: 1
-              exchange-type: custom
-              exchange-name: zlf.delay.test1
-              queue-name: delay.test1
-              routing-key: delay.test1.key
-              exchange-args:
-                x-delayed-type: direct
-              queue-args: {}
-            - function-type: Normal
-              delay-type: 0
-              exchange-type: direct
-              exchange-name: zlf.normal.test1
-              queue-name: normal.test1
-              routing-key: normal.test1.key
-              exchange-args: {}
-              queue-args: {}
-            - function-type: Delay
-              delay-type: 2
-              exchange-type: direct
-              exchange-name: zlf.delay.test2
-              queue-name: delay.test2
-              ## 不用监听正常的队列,直接根据同一个路由键去路由,然后监听死信队列
-              routing-key: zlf.delay-test2-key
-              dlx-exchange-name: zlf.dlx-test1
-              dlx-exchange-type: direct
-              dlx-queue-name: dlx-test1
-              dlx-key: zlf.dlx-test1-key
-              exchange-args: {}
-              queue-args:
-                x-dead-letter-exchange: zlf.dlx-test1
-                x-dead-letter-routing-key: zlf.dlx-test1-key
-                ## 单位毫秒 30s
-                x-message-ttl: 30000
-            - function-type: Delay
-              delay-type: 3
-              exchange-type: direct
-              exchange-name: zlf.delay.test3
-              queue-name: delay.test3
-              routing-key: zlf.delay-test3-key
-              exchange-args: {}
-              queue-args: {}
-
-        - index: 1
-          eqs:
-            - function-type: Delay
-              delay-type: 1
-              exchange-type: custom
-              exchange-name: zlf.delay.test1
-              queue-name: delay.test1
-              routing-key: delay.test1.key
-              exchange-args:
-                x-delayed-type: direct
-              queue-args: {}
-            - function-type: Normal
-              delay-type: 0
-              exchange-type: direct
-              exchange-name: zlf.normal.test1
-              queue-name: normal.test1
-              routing-key: normal.test1.key
-              exchange-args: {}
-              queue-args: {}
-            - function-type: Delay
-              delay-type: 2
-              exchange-type: direct
-              exchange-name: zlf.delay.test2
-              queue-name: delay.test2
-              ## 不用监听正常的队列,直接根据同一个路由键去路由,然后监听死信队列
-              routing-key: zlf.delay-test2-key
-              dlx-exchange-name: zlf.dlx-test1
-              dlx-exchange-type: direct
-              dlx-queue-name: dlx-test1
-              dlx-key: zlf.dlx-test1-key
-              exchange-args: {}
-              queue-args:
-                x-dead-letter-exchange: zlf.dlx-test1
-                x-dead-letter-routing-key: zlf.dlx-test1-key
-                ## 单位毫秒 30s
-                x-message-ttl: 30000
-            - function-type: Delay
-              delay-type: 3
-              exchange-type: direct
-              exchange-name: zlf.delay.test3
-              queue-name: delay.test3
-              routing-key: zlf.delay-test3-key
-              exchange-args: {}
-              queue-args: {}
-        - index: 2
-          eqs:
-            - function-type: Delay
-              delay-type: 1
-              exchange-type: custom
-              exchange-name: zlf.delay.test1
-              queue-name: delay.test1
-              routing-key: delay.test1.key
-              exchange-args:
-                x-delayed-type: direct
-              queue-args: {}
-            - function-type: Normal
-              delay-type: 0
-              exchange-type: direct
-              exchange-name: zlf.normal.test1
-              queue-name: normal.test1
-              routing-key: normal.test1.key
-              exchange-args: {}
-              queue-args: {}
-            - function-type: Delay
-              delay-type: 2
-              exchange-type: direct
-              exchange-name: zlf.delay.test2
-              queue-name: delay.test2
-              ## 不用监听正常的队列,直接根据同一个路由键去路由,然后监听死信队列
-              routing-key: zlf.delay-test2-key
-              dlx-exchange-name: zlf.dlx-test1
-              dlx-exchange-type: direct
-              dlx-queue-name: dlx-test1
-              dlx-key: zlf.dlx-test1-key
-              exchange-args: {}
-              queue-args:
-                x-dead-letter-exchange: zlf.dlx-test1
-                x-dead-letter-routing-key: zlf.dlx-test1-key
-                ## 单位毫秒 30s
-                x-message-ttl: 30000
-            - function-type: Delay
-              delay-type: 3
-              exchange-type: direct
-              exchange-name: zlf.delay.test3
-              queue-name: delay.test3
-              routing-key: zlf.delay-test3-key
-              exchange-args: {}
-              queue-args: {}
+        # 启用 returns 监听
+        # publisherConfirmType: CORRELATED(默认是这个) 发布确认模式需要publisher-returns: true 和 template的retry 还有listener 还需要配置confirmCallbackBeanName确认回到的beanName 发消息需要带上这个CorrelationData
+        publisher-returns: true
+        # 全局 mandatory
+        template:
+          exchange: zlf.dfe1
+          routingKey: zlf.dfe1.key1
+          defaultReceiveQueue: zlf.df.q1
+          # mandatory: true   # ← 关键配置 消息回退开启强制回调 和 publisher-returns: true 要配置使用 retry 还有配置messageRecovererClassName没有错误队列则会重试3次往默认队列上发消息
+          retry:
+            enabled: true
+        listener:
+          simple:
+            retry:
+              enabled: true
+            acknowledge-mode: manual   # 手动确认关键配置
+            concurrency: 1
+            prefetch: 1
+        cache:
+          channel:
+            size: 10
+            checkout-timeout: 10000
+        confirmCallbackBeanName: confirmCallback1
+        # returnCallbackBeanName: returnCallback1
+        hasErrorExchangeQueue: true
+        messageRecovererClassName: RepublishMessageRecoverer
+        eqs:
+          - function-type: Delay
+            delay-type: 1
+            exchange-type: custom
+            exchange-name: zlf.delay.test1
+            exchange-durable: true
+            exchange-autoDelete: false
+            queue-name: delay.test1
+            queue-durable: true
+            queue-exclusive: false
+            queue-auto-delete: false
+            routing-key: delay.test1.key
+            exchange-args:
+              x-delayed-type: direct
+            queue-args: { }
+          - function-type: Normal
+            delay-type: 0
+            exchange-type: direct
+            exchange-name: zlf.normal.test1
+            queue-name: normal.test1
+            routing-key: normal.test1.key
+            exchange-args: {}
+            queue-args: {}
+          - function-type: Delay
+            delay-type: 2
+            exchange-type: direct
+            exchange-name: zlf.delay.test2
+            queue-name: delay.test2
+            ## 不用监听正常的队列,直接根据同一个路由键去路由,然后监听死信队列
+            routing-key: zlf.delay-test2-key
+            dlx-exchange-name: zlf.dlx-test1
+            dlx-exchange-type: direct
+            dlx-queue-name: dlx-test1
+            dlx-key: zlf.dlx-test1-key
+            exchange-args: {}
+            queue-args: {}
+              # queue-args:的x-dead-letter-exchange和x-dead-letter-routing-key代码里会自动关联绑定的
+              # x-dead-letter-exchange: zlf.dlx-test1
+            # x-dead-letter-routing-key: zlf.dlx-test1-key
+            ## 单位毫秒 30s
+            # x-message-ttl: 30000 这个参数是非必要参数,可以设置也可以设置
 ```
 
 
@@ -189,11 +109,11 @@ zlf:
 
 ```xml
 <dependency>
-    <groupId>org.zlf</groupId>
+    <groupId>io.gitee.bigbigfeifei</groupId>
     <artifactId>rabbitmq-spring-boot-start</artifactId>
-    <version>1.0-SNAPSHOT</version>
+    <version>2.0.0</version>
     <scope>system</scope>
-    <systemPath>${pom.basedir}/src/main/resources/libs/rabbitmq-spring-boot-start-1.0-SNAPSHOT.jar</systemPath>
+    <systemPath>${pom.basedir}/src/main/resources/libs/rabbitmq-spring-boot-start-2.0.0.jar</systemPath>
 </dependency>
 ```
 
@@ -203,9 +123,9 @@ zlf:
 
 ```xml
 <dependency>
-    <groupId>org.zlf</groupId>
+    <groupId>io.gitee.bigbigfeifei</groupId>
     <artifactId>rabbitmq-spring-boot-start</artifactId>
-    <version>1.0-SNAPSHOT</version>
+    <version>2.0.0</version>
 </dependency>
 ```
 
@@ -243,6 +163,45 @@ Controller测试可以根据rps的下标 + eqps的index下标来复制多个Cont
 可以复制Controller1、Controller2、Controller3，，，，，，，调用时候只需要指定下标组合即可发送消息
 
 ```java
+@Slf4j
+@Service("confirmCallback1")
+public class ConfirmCallback1 implements RabbitTemplate.ConfirmCallback {
+    @Override
+    public void confirm(CorrelationData correlationData, boolean ack, String cause) {
+        log.info("confirmCallback1.confirm.correlationData:{},ack:{},cause:{}", JSON.toJSONString(correlationData), ack, cause);
+    }
+
+}
+```
+
+```java
+@Slf4j
+@Service("confirmCallback1")
+public class ConfirmCallback1 implements RabbitTemplate.ConfirmCallback {
+    @Override
+    public void confirm(CorrelationData correlationData, boolean ack, String cause) {
+        log.info("confirmCallback1.confirm.correlationData:{},ack:{},cause:{}", JSON.toJSONString(correlationData), ack, cause);
+    }
+
+}
+```
+
+```java
+@Data
+public class Student implements Serializable {
+
+    private static final long serialVersionUID = 6348998982389327785L;
+
+    private String name;
+
+    private Integer age;
+
+    private String sex;
+
+}
+```
+
+```java
 package xxxx.controller;
 
 import com.dy.corporate.member.utils.SpringUtils;
@@ -261,62 +220,92 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("rabbit")
 public class RabbitMqTestController {
 
-    @Autowired
-    private RabbitService rabbitService;
-
-    @GetMapping("/sendDelayMsg")
-    public String sendDelayMsg(@RequestParam(value = "msg") String msg) {
-        log.info("sendDelayMsg.msg:{}", msg);
-        RabbitTemplate rabbitTemplate = (RabbitTemplate) SpringUtils.getBean(ZlfMqRegistrarBeanNamePrefix.rabbitTemplatePrefix + 0);
-        rabbitService.sendDelayed(rabbitTemplate, "zlf.delay.test1", "delay.test1.key", msg, 10);
-        return "ok";
-    }
-
-    @GetMapping("/sendDelayMsg2")
-    public String sendDelayMsg2(@RequestParam(value = "msg") String msg) {
-        log.info("sendDelayMsg2.msg:{}", msg);
-        rabbitService.sendMsg6(0, 0, msg);
-        return "ok";
-    }
-
-    @GetMapping("/sendNormalMsg")
-    public String sendNormalMsg(@RequestParam(value = "msg") String msg) {
-        log.info("sendNormalMsg.msg:{}", msg);
-        RabbitTemplate rabbitTemplate = (RabbitTemplate) SpringUtils.getBean(ZlfMqRegistrarBeanNamePrefix.rabbitTemplatePrefix + 0);
-        rabbitService.sendMsg(rabbitTemplate, "zlf.delay.test1", "delay.test1.key", msg);
-        return "ok";
-    }
-
-    @GetMapping("/sendNormalMsg2")
-    public String sendNormalMsg2(@RequestParam(value = "msg") String msg) {
-        log.info("sendNormalMsg2.msg:{}", msg);
-        rabbitService.sendMsg6(0, 1, msg);
-        return "ok";
-    }
-
-    @GetMapping("/sendDelayDlxMsg")
-    public String sendDelayDlxMsg(@RequestParam(value = "msg") String msg) {
-        log.info("sendDelayDlxMsg.msg:{}", msg);
-        RabbitTemplate rabbitTemplate = (RabbitTemplate) SpringUtils.getBean(ZlfMqRegistrarBeanNamePrefix.rabbitTemplatePrefix + 0);
-        //正常发延迟交换机和延迟队列的路由键
-        rabbitService.sendDelayed(rabbitTemplate, "zlf.delay.test2", "zlf.delay-test2-key", msg, 10);
-        return "ok";
-    }
-
-    @GetMapping("/sendDelayDlxMsg2")
-    public String sendDelayDlxMsg2(@RequestParam(value = "msg") String msg) {
-        log.info("sendDelayDlxMsg2.msg:{}", msg);
-        //正常发延迟交换机和延迟队列的路由键
-        rabbitService.sendDelayed6(0, 2, msg,10);
-        return "ok";
-    }
-
-    @GetMapping("/sendDelayMsg3")
-    public String sendDelayMsg3(@RequestParam(value = "msg") String msg) {
-        log.info("sendDelayMsg3.msg:{}", msg);
-        rabbitService.sendDelayed6(0, 3, msg, 10);
-        return "ok";
-    }
+       /**
+         * 延迟插件实现延迟消息发送
+         *
+         * @return
+         */
+        @GetMapping("/sendDelayMsg2")
+        public String sendDelayMsg2() {
+            Student student = new Student();
+            student.setName("张三");
+            student.setSex("男");
+            student.setAge(18);
+            RabbitTemplate rabbitTemplate = (RabbitTemplate) ZlfMqSpringUtils.getBean(ZlfMqRegistrarBeanNamePrefix.rabbitTemplatePrefix + 0);
+            CorrelationData correlationData = new CorrelationData(UUID.randomUUID().toString());
+            rabbitTemplate.convertAndSend("zlf.delay.test1", "delay.test1.key", student, (message) -> {
+                Long expTime = 1000L * 3;
+                message.getMessageProperties().setHeader("x-delay", expTime);
+                return message;
+            }, correlationData);
+            return "ok";
+        }
+    
+        /**
+         * 延迟插件消息发送,有返回值的消息发送
+         *
+         * @return
+         */
+        @GetMapping("/sendDelayMsg3")
+        public String sendDelayMsg3() {
+            Student student = new Student();
+            student.setName("张三");
+            student.setSex("男");
+            student.setAge(18);
+            RabbitTemplate rabbitTemplate = (RabbitTemplate) ZlfMqSpringUtils.getBean(ZlfMqRegistrarBeanNamePrefix.rabbitTemplatePrefix + 0);
+            //rabbitTemplate.setUserCorrelationId(true);
+            rabbitTemplate.setReplyTimeout(15_000);//15s
+            //rabbitTemplate.setUseTemporaryReplyQueues(true);//Template中配置的默认队列无效,会被RepublishMessageRecoverer发送到错误队列(相当于一个全局死信队列兜底)
+            CorrelationData correlationData = new CorrelationData(UUID.randomUUID().toString());
+            Student result = (Student) rabbitTemplate.convertSendAndReceive("zlf.delay.test1", "delay.test1.key", student, (message) -> {
+                Long expTime = 1000L * 3;
+                message.getMessageProperties().setHeader("x-delay", expTime);
+                //message.getMessageProperties().setReplyTo("error.queue0");//无需设置,消息自动设置一个ReplyTo的消息heard的ReplyTo属性,这里设置的值是无效的,随便一个最后都会被覆盖为默认的值
+                //message.getMessageProperties().setCorrelationId(correlationData.getId()); rabbitTemplate.setUserCorrelationId(true);这两个配套使用
+                return message;
+            }, correlationData);
+            return JSON.toJSONString(result);
+        }
+    
+        /**
+         * 普通消息发送
+         *
+         * @return
+         */
+    
+        @GetMapping("/sendMsg4")
+        public String sendMsg4() {
+            Student student = new Student();
+            student.setName("张三");
+            student.setSex("男");
+            student.setAge(18);
+            RabbitTemplate rabbitTemplate = (RabbitTemplate) ZlfMqSpringUtils.getBean(ZlfMqRegistrarBeanNamePrefix.rabbitTemplatePrefix + 0);
+            CorrelationData correlationData = new CorrelationData(UUID.randomUUID().toString());
+            rabbitTemplate.convertAndSend("zlf.normal.test1", "normal.test1.key", student, correlationData);
+            return "ok";
+        }
+    
+    
+        /**
+         * 发送延迟消息到普通队列绑定了死信队列的消息发送
+         *
+         * @return
+         */
+        @GetMapping("/sendDelayMsg5")
+        public String sendDelayMsg5() {
+            Student student = new Student();
+            student.setName("张三");
+            student.setSex("男");
+            student.setAge(18);
+            RabbitTemplate rabbitTemplate = (RabbitTemplate) ZlfMqSpringUtils.getBean(ZlfMqRegistrarBeanNamePrefix.rabbitTemplatePrefix + 0);
+            CorrelationData correlationData = new CorrelationData(UUID.randomUUID().toString());
+            rabbitTemplate.convertAndSend("zlf.delay.test2", "zlf.delay-test2-key", student, (message) -> {
+                Long expTime = 1000L * 3;
+                message.getMessageProperties().setHeader("x-delay", expTime);
+                return message;
+            }, correlationData);
+            return "ok";
+        }
 
 }
 ```
@@ -404,49 +393,24 @@ public class SpringUtils implements ApplicationContextAware {
 
 消费者中只需要指定对应的消费监听工厂即可，监听工厂配置如下：
 
-ZlfMqRegistrarBeanNamePrefix.simpleRabbitListenerContainerFactory  + rps的下标
+ZlfMqRegistrarBeanNamePrefix.simpleRabbitListenerContainerFactory  + 下标，
 
-可以复制多个MqConsumer1，MqConsumer2，，，，，，，，，
-
-然后指定对应的监听工厂配置下标即可，经过测试上面三个配置发送4中发送消息，监听消费都是正常的
+然后指定对应的监听工厂配置下标即可，经过测试上面的发送消息，监听消费都是正常的
 
 ```java
-package xxx.listener;
-
+import com.alibaba.fastjson.JSON;
 import com.rabbitmq.client.Channel;
 import com.zlf.constants.ZlfMqRegistrarBeanNamePrefix;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.amqp.core.ExchangeTypes;
+import org.example.Student;
 import org.springframework.amqp.core.Message;
-import org.springframework.amqp.rabbit.annotation.Exchange;
-import org.springframework.amqp.rabbit.annotation.Queue;
-import org.springframework.amqp.rabbit.annotation.QueueBinding;
 import org.springframework.amqp.rabbit.annotation.RabbitHandler;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
 
-/**
- * 手动ack业务demo
- * long deliveryTag = message.getMessageProperties().getDeliveryTag();
- * try {
- * int a = 1/0;
- * User user = JSONObject.parseObject(userStr,User.class);
- * log.info(user.toString());
- * //手动ack  第二个参数为false是表示仅仅确认当前消息 true表示确认之前所有的消息
- * channel.basicAck(deliveryTag,false);
- * } catch (Exception e) {
- * //手动nack 告诉rabbitmq该消息消费失败  第三个参数：如果被拒绝的消息应该被重新请求，而不是被丢弃或变成死信，则为true
- * try {
- * channel.basicNack(deliveryTag,false,false);
- * } catch (IOException ex) {
- * throw new RuntimeException("消息处理失败");
- * }
- * }
- * //channel.basicNack(); 不ack
- * //channel.basicReject(); 拒绝
- */
+
 @Slf4j
 @Component
 public class MqConsumer {
@@ -463,18 +427,124 @@ public class MqConsumer {
     public void mqConsumer1(Message message, Channel channel) throws IOException {
         String msg = new String(message.getBody(), "UTF-8");
         try {
-            log.info("mqConsumer1=====>msg:{}", msg);
+            Student student = JSON.parseObject(message.getBody(), Student.class);
+            log.info("mqConsumer1=====>student:{}", JSON.toJSONString(student));
+            int i = 1;
+            i = i / 0;
+            channel.basicAck(message.getMessageProperties().getDeliveryTag(), false);
         } catch (Exception e) {
             log.error("mqConsumer1消费异常:{}", e.getMessage());
-        } finally {
-            channel.basicAck(message.getMessageProperties().getDeliveryTag(), true);
+            channel.basicNack(
+                    message.getMessageProperties().getDeliveryTag(), // deliveryTag
+                    false,  // multiple = false：只拒绝当前消息
+                    false   // requeue = false：不重试，走死信队列（没有死信队列则消息直接被丢弃）
+            );
+            log.error("mqConsumer1消费异常异常消息msg:{}", JSON.toJSONString(message));
+            throw e;
         }
-        //channel.basicNack(); 不ack
-        //channel.basicReject(); 拒绝
     }
 
     /**
-     * 普通队列监听队列消息
+     * 延迟插件实现延迟队列监听队列消息(有返回值的监听消费)
+     * 正确姿势
+     * try{
+     * Student student = JSON.parseObject(message.getBody(), Student.class);
+     * log.info("mqConsumer1=====>student:{}", JSON.toJSONString(student));
+     * int i = 1;
+     * i = i / 0;
+     * channel.basicAck(message.getMessageProperties().getDeliveryTag(), false);
+     * student.setName("李四");
+     * return student;
+     * }catch{
+     * throw new xxxxException();
+     * }
+     *
+     * @param message
+     * @param channel
+     * @return
+     * @throws IOException
+     */
+    /*@RabbitHandler
+    @RabbitListener(queues = "delay.test1", containerFactory = ZlfMqRegistrarBeanNamePrefix.simpleRabbitListenerContainerFactory + 0)
+    public Student mqConsumer2(Message message, Channel channel) throws IOException {
+        String msg = new String(message.getBody(), "UTF-8");
+        try {
+            log.info("mqConsumer2=====>msg:{}", msg);
+            Student student = JSON.parseObject(message.getBody(), Student.class);
+            log.info("mqConsumer2=====>student:{}", JSON.toJSONString(student));
+            //int i = 1;
+            //i = i / 0;
+            channel.basicAck(message.getMessageProperties().getDeliveryTag(), false);
+            student.setName("李四");
+            return student;
+        } catch (Exception e) {
+            log.error("mqConsumer1消费异常:{}", e.getMessage());
+            channel.basicNack(
+                    message.getMessageProperties().getDeliveryTag(), // deliveryTag
+                    false,  // multiple = false：只拒绝当前消息
+                    false   // requeue = false：不重试，走死信队列（没有死信队列则消息直接被丢弃）
+            );
+            log.error("mqConsumer1消费异常异常消息msg:{}", JSON.toJSONString(message));
+        }
+        return null;
+    }*/
+
+    /**
+     * 错误队列消息监听消费
+     *
+     * @param message
+     * @param channel
+     * @throws IOException
+     */
+    @RabbitHandler
+    @RabbitListener(queues = "error.queue0", containerFactory = ZlfMqRegistrarBeanNamePrefix.simpleRabbitListenerContainerFactory + 0)
+    public void mqConsumerError0(Message message, Channel channel) throws IOException {
+        String msg = new String(message.getBody(), "UTF-8");
+        try {
+            log.info("mqConsumerError0=====>msg:{}", msg);
+            Student student = JSON.parseObject(message.getBody(), Student.class);
+            log.info("mqConsumerError0=====>student:{}", JSON.toJSONString(student));
+            channel.basicAck(message.getMessageProperties().getDeliveryTag(), false);
+        } catch (Exception e) {
+            log.error("mqConsumerError0消费异常:{}", e.getMessage());
+            channel.basicNack(
+                    message.getMessageProperties().getDeliveryTag(), // deliveryTag
+                    false,  // multiple = false：只拒绝当前消息
+                    false   // requeue = false：不重试，走死信队列（没有死信队列则消息直接被丢弃）
+            );
+            log.error("mqConsumer1消费异常异常消息msg:{}", JSON.toJSONString(message));
+        }
+    }
+
+    /**
+     * 默认队列消息监听消费
+     *
+     * @param message
+     * @param channel
+     * @throws IOException
+     */
+    @RabbitHandler
+    @RabbitListener(queues = "zlf.df.q1", containerFactory = ZlfMqRegistrarBeanNamePrefix.simpleRabbitListenerContainerFactory + 0)
+    public void mqConsumerDefaultQ(Message message, Channel channel) throws IOException {
+        String msg = new String(message.getBody(), "UTF-8");
+        try {
+            //log.info("mqConsumer1=====>msg:{}", msg);
+            Student student = JSON.parseObject(message.getBody(), Student.class);
+            log.info("mqConsumerDefaultQ=====>student:{}", JSON.toJSONString(student));
+            channel.basicAck(message.getMessageProperties().getDeliveryTag(), false);
+        } catch (Exception e) {
+            log.error("mqConsumerDefaultQ:{}", e.getMessage());
+            channel.basicNack(
+                    message.getMessageProperties().getDeliveryTag(), // deliveryTag
+                    false,  // multiple = false：只拒绝当前消息
+                    false   // requeue = false：不重试，走死信队列（没有死信队列则消息直接被丢弃）
+            );
+            log.error("mqConsumer1消费异常异常消息msg:{}", JSON.toJSONString(message));
+        }
+    }
+
+    /**
+     * 普通队列消息消费监听
      *
      * @param message
      * @param channel
@@ -482,93 +552,83 @@ public class MqConsumer {
      */
     @RabbitHandler
     @RabbitListener(queues = "normal.test1", containerFactory = ZlfMqRegistrarBeanNamePrefix.simpleRabbitListenerContainerFactory + 0)
-    public void mqConsumer2(Message message, Channel channel) throws IOException {
+    public void mqConsumerNormalQ(Message message, Channel channel) throws IOException {
         String msg = new String(message.getBody(), "UTF-8");
         try {
-            log.info("mqConsumer2=====>msg:{}", msg);
+            log.info("mqConsumerNormalQ=====>msg:{}", msg);
+            Student student = JSON.parseObject(message.getBody(), Student.class);
+            log.info("mqConsumerNormalQ=====>student:{}", JSON.toJSONString(student));
+            channel.basicAck(message.getMessageProperties().getDeliveryTag(), false);
         } catch (Exception e) {
-            log.error("mqConsumer2消费异常:{}", e.getMessage());
-        } finally {
-            channel.basicAck(message.getMessageProperties().getDeliveryTag(), true);
+            log.error("mqConsumerNormalQ:{}", e.getMessage());
+            channel.basicNack(
+                    message.getMessageProperties().getDeliveryTag(), // deliveryTag
+                    false,  // multiple = false：只拒绝当前消息
+                    false   // requeue = false：不重试，走死信队列（没有死信队列则消息直接被丢弃）
+            );
+            log.error("mqConsumer1消费异常异常消息msg:{}", JSON.toJSONString(message));
         }
     }
 
     /**
-     * TTL + 死信队列实现延迟队列监听延迟队列消息(此处省略)
-     * 绑定的那个延迟队列,消息如果正常消费,则不会将消息投递到死信队列上,
-     * 只有消息变成死信才会被投递到死信队列上
-     */
-
-
-    /**
-     * TTL + 死信队列实现延迟队列监听死信队列消息
-     * 成为死信的条件
-     * * 1.队列消息长度到达限制。
-     * * 2.消费者拒接消费消息，basicNack/basicReject，并且不把消息重新放入原目标队列，requeue=false。
-     * * 3.原队列存在消息过期设置，消息到达超时时间未被消费。
+     * 普通队列消息消费监听(绑定了死信队列)
      *
      * @param message
      * @param channel
      * @throws IOException
      */
     @RabbitHandler
-    @RabbitListener(
-            //监听连接工程指定
-            containerFactory = ZlfMqRegistrarBeanNamePrefix.simpleRabbitListenerContainerFactory + 0,
-            bindings = @QueueBinding(
-                    //延迟交换机
-                    exchange = @Exchange(
-                            value = "zlf.delay.test2",
-                            //持久化参数设置
-                            durable = "true",
-                            //交换机类型指定
-                            type = ExchangeTypes.DIRECT),
-                    //延迟交换机路由延迟队列的key
-                    key = "zlf.delay-test2-key",
-                    //死信队列
-                    value = @Queue(
-                            value = "dlx-test1",
-                            //持久化参数设置
-                            durable = "true"
-                            //, //autoDelete = "false",
-                    )
-                    //ignoreDeclarationExceptions = "true"
-            )
-            //,
-            //concurrency = "1", // 指定监听该队列的消费者个数
-            //ackMode = "MANUAL"// 手动ack
-    )
-    public void mqConsumer4(Message message, Channel channel) throws IOException {
+    @RabbitListener(queues = "delay.test2", containerFactory = ZlfMqRegistrarBeanNamePrefix.simpleRabbitListenerContainerFactory + 0)
+    public void mqConsumerDelayNormalQ(Message message, Channel channel) throws IOException {
         String msg = new String(message.getBody(), "UTF-8");
         try {
-            log.info("mqConsumer4=====>msg:{}", msg);
+            log.info("mqConsumerDelayNormalQ=====>msg:{}", msg);
+            Student student = JSON.parseObject(message.getBody(), Student.class);
+            log.info("mqConsumerDelayNormalQ=====>student:{}", JSON.toJSONString(student));
+            //int i = 1;
+            //i = i / 0;
+            //channel.basicAck(message.getMessageProperties().getDeliveryTag(), false);
+            channel.basicNack(
+                    message.getMessageProperties().getDeliveryTag(), // deliveryTag
+                    false,  // multiple = false：只拒绝当前消息
+                    false   // requeue = false：不重试，走死信队列（没有死信队列则消息直接被丢弃）
+            );
         } catch (Exception e) {
-            log.error("mqConsumer4:{}", e.getMessage());
-        } finally {
-            channel.basicAck(message.getMessageProperties().getDeliveryTag(), true);
+            log.error("mqConsumerDelayNormalQ:{}", e.getMessage());
+            /*channel.basicNack(
+                    message.getMessageProperties().getDeliveryTag(), // deliveryTag
+                    false,  // multiple = false：只拒绝当前消息
+                    false   // requeue = false：不重试，走死信队列（没有死信队列则消息直接被丢弃）
+            );
+            log.error("mqConsumer1消费异常异常消息msg:{}", JSON.toJSONString(message));*/
         }
     }
 
     /**
-     * 延迟交换机 + 消息设置setHeader("x-delay", xxx)
+     * 死信队列消息监听
      *
      * @param message
      * @param channel
      * @throws IOException
      */
     @RabbitHandler
-    @RabbitListener(queues = "delay.test3", containerFactory = ZlfMqRegistrarBeanNamePrefix.simpleRabbitListenerContainerFactory + 0)
-    public void mqConsumer5(Message message, Channel channel) throws IOException {
+    @RabbitListener(queues = "dlx-test1", containerFactory = ZlfMqRegistrarBeanNamePrefix.simpleRabbitListenerContainerFactory + 0)
+    public void mqConsumerDlxQ(Message message, Channel channel) throws IOException {
         String msg = new String(message.getBody(), "UTF-8");
         try {
-            log.info("mqConsumer5=====>msg:{}", msg);
+            log.info("mqConsumerDlxQ=====>msg:{}", msg);
+            Student student = JSON.parseObject(message.getBody(), Student.class);
+            log.info("mqConsumerDlxQ=====>student:{}", JSON.toJSONString(student));
+            channel.basicAck(message.getMessageProperties().getDeliveryTag(), false);
         } catch (Exception e) {
-            log.error("mqConsumer5消费异常:{}", e.getMessage());
-        } finally {
-            channel.basicAck(message.getMessageProperties().getDeliveryTag(), true);
+            log.error("mqConsumerDlxQ:{}", e.getMessage());
+            /*channel.basicNack(
+                    message.getMessageProperties().getDeliveryTag(), // deliveryTag
+                    false,  // multiple = false：只拒绝当前消息
+                    false   // requeue = false：不重试，走死信队列（没有死信队列则消息直接被丢弃）
+            );
+            log.error("mqConsumer1消费异常异常消息msg:{}", JSON.toJSONString(message));*/
         }
-        //channel.basicNack(); 不ack
-        //channel.basicReject(); 拒绝
     }
 
 }
@@ -576,59 +636,7 @@ public class MqConsumer {
 
 
 
-# 6.mq管理后台交换机队列创建及路由绑定关系如下
+# 6.mq管理后台交换机队列创建及路由绑定关系
+按照上面的步骤配置，项目启动之后去管理后台查看即可
 
-以下交换机和队列定义的时候都是持久化的,上面三个配置示都在rabbitMq的管理后台生成了相同的队列、交换机和绑定关系（唯一不一样的是错误对了是根据rps的List的下标来的，保证唯一），以下截图只展示一个即rps[0]的交换机、队列和绑定关系的创建，其它两个都是一样的（唯一不同就是错误队列交换机是后缀角标是递增的）。
-
-zlf.delay.test1交换机（延迟插件）
-
-![img](https://mmbiz.qpic.cn/mmbiz_png/hlks8yUe011s5SSNkicN0ZUCE3Sa1UjwtRcNn6OdGNEj3VVoukVHlnR41k5hKAic5Z9EhF0ow1pL5CWB5GLQZpUQ/640?wx_fmt=png&amp;from=appmsg)
-
-zlf.delay.test1交换和delay.test1队列的绑定关系：
-
-![img](https://mmbiz.qpic.cn/mmbiz_png/hlks8yUe011s5SSNkicN0ZUCE3Sa1UjwtP82icohNEmykgDu7fic0OVc499GQ0l8aWLsSpDdSVWTwrc0ia42ftyd1w/640?wx_fmt=png&amp;from=appmsg)
-
-zlf.normal.test1交换机（普通交换机）
-
-![img](https://mmbiz.qpic.cn/mmbiz_png/hlks8yUe011s5SSNkicN0ZUCE3Sa1UjwtZTu8jtfJiaqVDBIFR4u46RqQib1AQuv1aW1K6cNOo7Q7TeiaB1MfsBiaoQ/640?wx_fmt=png&amp;from=appmsg)
-
-zlf.normal.test1交换机和normal.test1的绑定关系：
-
-![img](https://mmbiz.qpic.cn/mmbiz_png/hlks8yUe011s5SSNkicN0ZUCE3Sa1Ujwt9CHeiaGk1nI1cM4365Vlec0blSrqT1LUFsXJSqI89g3d6jEbLvlNxibw/640?wx_fmt=png&amp;from=appmsg)
-
-zlf.delay.test2交换机：(ttl + 死信队列)
-
-![img](https://mmbiz.qpic.cn/mmbiz_png/hlks8yUe011s5SSNkicN0ZUCE3Sa1UjwtXD2O9tL7mt5LRc9MyYcxACpQYlDe9pbQkaPpQFiaqvCkwnQicD8lapDA/640?wx_fmt=png&amp;from=appmsg)
-
-zlf.delay.test2交换机和delay.test2绑定关系：
-
-![img](https://mmbiz.qpic.cn/mmbiz_png/hlks8yUe011s5SSNkicN0ZUCE3Sa1UjwtppHakCYK3CXNnUDRhu315l5AAd78MHFibNw1DdUuxpXHD8RJNOHs1Ww/640?wx_fmt=png&amp;from=appmsg)
-
-zlf.dlx-test1交换机：(死信交换机)
-
-![img](https://mmbiz.qpic.cn/mmbiz_png/hlks8yUe011s5SSNkicN0ZUCE3Sa1UjwtxnLNjGblLlxAv1eNkxIKhribHTlsXn86fvyrHgQGcEjatj08ne5VnGg/640?wx_fmt=png&amp;from=appmsg)
-
-zlf.dlx-test1死信交换机和dlx-test1绑定关系：
-
-![img](https://mmbiz.qpic.cn/mmbiz_png/hlks8yUe011s5SSNkicN0ZUCE3Sa1UjwtCdXiakkEbibI8tJYCmLCFAibIOUhM2aSNRolSre5VYC96sgK9Kl99T1Zw/640?wx_fmt=png&amp;from=appmsg)
-
-zlf.delay.test3交换机：
-
-
-
-![img](https://mmbiz.qpic.cn/mmbiz_png/hlks8yUe011s5SSNkicN0ZUCE3Sa1UjwtDbDicsjOpcEUzBUI4Ar9nw77VRZVES3lLU0UuU94tHz4UqL8HS09Jcg/640?wx_fmt=png&amp;from=appmsg)
-
-zlf.delay.test3交换机delay.test3的绑定关系：
-
-![img](https://mmbiz.qpic.cn/mmbiz_png/hlks8yUe011s5SSNkicN0ZUCE3Sa1UjwtIicLVMhXvjmFw5OapwG3Uj2RgpuvibZjEvfN6Bn8GBRqesGiaJEwnacww/640?wx_fmt=png&amp;from=appmsg)
-
-error交换机
-
-error.direct + 一个下标，类型、路由键是固定
-
-![img](https://mmbiz.qpic.cn/mmbiz_png/hlks8yUe011s5SSNkicN0ZUCE3Sa1UjwthaEfxibIMZbxCxtES031HQtfgbkgG3iaRWL8RticFes7Sug4Tia8e8d49Q/640?wx_fmt=png&amp;from=appmsg)
-
-error.direct + 一个下标 和 error.queue+ 一个下标 的绑定关系：
-
-![img](https://mmbiz.qpic.cn/mmbiz_png/hlks8yUe011s5SSNkicN0ZUCE3Sa1UjwtCJTA4HQnic5djmsRkic1qGiccwo4JSy2tPNxqf0UpYINMN5jjbicclSwFA/640?wx_fmt=png&amp;from=appmsg)
 

@@ -16,6 +16,7 @@
 
 package com.zlf.config;
 
+import com.zlf.dto.ExchangeQueueDto;
 import lombok.Data;
 import org.springframework.amqp.core.AcknowledgeMode;
 import org.springframework.amqp.rabbit.connection.CachingConnectionFactory.CacheMode;
@@ -90,7 +91,7 @@ public class RabbitProperties {
     /**
      * Whether to enable publisher returns.
      */
-    private Boolean publisherReturns = Boolean.TRUE;
+    private boolean publisherReturns = false;
 
     /**
      * Type of publisher confirms to use.
@@ -115,6 +116,40 @@ public class RabbitProperties {
     private final Template template = new Template();
 
     private List<Address> parsedAddresses;
+
+    /**
+     * 队列交换机关系配置
+     */
+    private List<ExchangeQueueDto> eqs;
+
+    /**
+     * 是否需要错误队列和交换机
+     */
+    private Boolean hasErrorExchangeQueue = false;
+
+    /**
+     * 确认回调beanName
+     */
+    private String confirmCallbackBeanName;
+
+    /**
+     * 消息回退给生产者回调BeanName
+     */
+    private String returnCallbackBeanName;
+
+    /**
+     * 消息转换器
+     * RabbitTemplate--消息转换器
+     * Listener--消息转换器
+     */
+    private String messageConverterBeanName;
+
+    /**
+     * 消息恢复器
+     * RepublishMessageRecoverer
+     * ImmediateRequeueMessageRecoverer
+     */
+    private String messageRecovererClassName;
 
     public String getHost() {
         return this.host;
@@ -293,6 +328,10 @@ public class RabbitProperties {
     }
 
     public boolean isPublisherReturns() {
+        return this.publisherReturns;
+    }
+
+    public boolean getPublisherReturns() {
         return this.publisherReturns;
     }
 
@@ -788,7 +827,7 @@ public class RabbitProperties {
         /**
          * Whether to enable mandatory messages.
          */
-        private boolean mandatory = true;
+        private boolean mandatory = false;
 
         /**
          * Timeout for `receive()` operations.

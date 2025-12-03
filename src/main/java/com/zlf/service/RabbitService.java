@@ -2,8 +2,6 @@ package com.zlf.service;
 
 import cn.hutool.core.collection.CollectionUtil;
 import com.alibaba.fastjson.JSON;
-import com.zlf.config.ExchangeQueueConfig;
-import com.zlf.config.ExchangeQueueProperties;
 import com.zlf.config.RabbitConfig;
 import com.zlf.config.RabbitProperties;
 import com.zlf.constants.ZlfMqRegistrarBeanNamePrefix;
@@ -64,6 +62,34 @@ public class RabbitService {
     }
 
     /**
+     * 创建队列
+     *
+     * @param queueName
+     * @param durable
+     * @param exclusive
+     * @param autoDelete
+     * @param args
+     * @return
+     */
+    public Queue createQueue(String queueName,
+                             Boolean durable,
+                             Boolean exclusive,
+                             Boolean autoDelete,
+                             Map<String, Object> args) {
+        if (Objects.isNull(durable)) {
+            durable = true;
+        }
+        if (Objects.isNull(exclusive)) {
+            exclusive = false;
+        }
+        if (Objects.isNull(autoDelete)) {
+            autoDelete = false;
+        }
+        Queue queue = new Queue(queueName, durable, exclusive, autoDelete, args);
+        return queue;
+    }
+
+    /**
      * 删除一个队列
      *
      * @param rabbitAdmin
@@ -82,7 +108,11 @@ public class RabbitService {
      * @param args
      * @return
      */
-    public AbstractExchange createExchange(RabbitAdmin rabbitAdmin, String exchangeName, String exchangeType, Map<String, Object> args, Boolean isDelayed) {
+    public AbstractExchange createExchange(RabbitAdmin rabbitAdmin,
+                                           String exchangeName,
+                                           String exchangeType,
+                                           Map<String, Object> args,
+                                           Boolean isDelayed) {
         AbstractExchange abstractExchange = null;
         if (ExchangeTypeEnum.DIRECT.getExchangeType().equals(exchangeType)) {
             abstractExchange = new DirectExchange(exchangeName, true, false, args);
@@ -119,6 +149,62 @@ public class RabbitService {
     }
 
     /**
+     * 创建交换机
+     *
+     * @param exchangeName
+     * @param exchangeType
+     * @param durable
+     * @param autoDelete
+     * @param args
+     * @return
+     */
+    public AbstractExchange createExchange(String exchangeName,
+                                           String exchangeType,
+                                           Boolean durable,
+                                           Boolean autoDelete,
+                                           Map<String, Object> args,
+                                           Boolean isDelayed) {
+        if (Objects.isNull(durable)) {
+            durable = true;
+        }
+        if (Objects.isNull(autoDelete)) {
+            autoDelete = false;
+        }
+        AbstractExchange abstractExchange = null;
+        if (ExchangeTypeEnum.DIRECT.getExchangeType().equals(exchangeType)) {
+            abstractExchange = new DirectExchange(exchangeName, durable, autoDelete, args);
+        } else if (ExchangeTypeEnum.TOPIC.getExchangeType().equals(exchangeType)) {
+            abstractExchange = new TopicExchange(exchangeName, durable, autoDelete, args);
+        } else if (ExchangeTypeEnum.FANOUT.getExchangeType().equals(exchangeType)) {
+            abstractExchange = new FanoutExchange(exchangeName, durable, autoDelete, args);
+        } else if (ExchangeTypeEnum.HEADERS.getExchangeType().equals(exchangeType)) {
+            abstractExchange = new HeadersExchange(exchangeName, durable, autoDelete, args);
+        } else if (ExchangeTypeEnum.SYSTEM.getExchangeType().equals(exchangeType)) {
+            abstractExchange = new HeadersExchange(exchangeName, durable, autoDelete, args);
+        } else if (ExchangeTypeEnum.CUSTOM.getExchangeType().equals(exchangeType)) {
+            //延迟插件方式实现延迟队列,交换机类型必须定义为:CustomExchange
+            abstractExchange = new CustomExchange(exchangeName, "x-delayed-message", true, false, args);
+        }
+        if (isDelayed) {
+            /**
+             * 通过定义交换机位延迟交换机,发送消息设置setHeader("x-delay", 5000)
+             * 可以实现发送延迟消息的功能
+             */
+            //设置延迟交换机
+            abstractExchange.setDelayed(isDelayed);
+            /**
+             * 发消息时指定消息setHeader("x-delay", 5000)来实现延迟队列发消息的功能
+             * Message message = MessageBuilder
+             *                 .withBody("hello, ttl messsage".getBytes(StandardCharsets.UTF_8))
+             *                 .setDeliveryMode(MessageDeliveryMode.PERSISTENT)
+             *                 .setHeader("x-delay", 5000)
+             *                 .build();
+             */
+        }
+        return abstractExchange;
+    }
+
+    /**
      * 删除一个交换机
      *
      * @param rabbitAdmin
@@ -141,6 +227,19 @@ public class RabbitService {
     public Binding binding(RabbitAdmin rabbitAdmin, AbstractExchange exchange, Queue queue, String routingKey) {
         Binding noargsBinding = BindingBuilder.bind(queue).to(exchange).with(routingKey).noargs();
         rabbitAdmin.declareBinding(noargsBinding);
+        return noargsBinding;
+    }
+
+    /**
+     * 交换机与队列绑定
+     *
+     * @param exchange
+     * @param queue
+     * @param routingKey
+     * @return
+     */
+    public Binding binding(AbstractExchange exchange, Queue queue, String routingKey) {
+        Binding noargsBinding = BindingBuilder.bind(queue).to(exchange).with(routingKey).noargs();
         return noargsBinding;
     }
 
@@ -237,40 +336,40 @@ public class RabbitService {
         rabbitTemplate.convertAndSend(exchangeName, routingKey, msg, correlationData);
     }
 
-    public void sendMsg6(Integer eqpsIndex, Integer eqsIndex, Object msg) {
-        HashMap<String, Object> map = this.getMapByIndex(eqpsIndex, eqsIndex);
+    public void sendMsg6(Integer rpIndex, Integer eqIndex, Object msg) {
+        HashMap<String, Object> map = this.getMapByIndex(rpIndex, eqIndex);
         RabbitTemplate rabbitTemplate = (RabbitTemplate) map.get("rabbitTemplate");
         String exchangeName = (String) map.get("exchangeName");
         String routingKey = (String) map.get("routingKey");
         this.sendMsg(rabbitTemplate, exchangeName, routingKey, msg);
     }
 
-    public void sendMsg7(Integer eqpsIndex, Integer eqsIndex, Object msg) {
-        HashMap<String, Object> map = this.getMapByIndex(eqpsIndex, eqsIndex);
+    public void sendMsg7(Integer rpIndex, Integer eqIndex, Object msg) {
+        HashMap<String, Object> map = this.getMapByIndex(rpIndex, eqIndex);
         RabbitTemplate rabbitTemplate = (RabbitTemplate) map.get("rabbitTemplate");
         String exchangeName = (String) map.get("exchangeName");
         String routingKey = (String) map.get("routingKey");
         this.sendMsg2(rabbitTemplate, exchangeName, routingKey, msg);
     }
 
-    public void sendMsg8(Integer eqpsIndex, Integer eqsIndex, Object msg, String msgId) {
-        HashMap<String, Object> map = this.getMapByIndex(eqpsIndex, eqsIndex);
+    public void sendMsg8(Integer rpIndex, Integer eqIndex, Object msg, String msgId) {
+        HashMap<String, Object> map = this.getMapByIndex(rpIndex, eqIndex);
         RabbitTemplate rabbitTemplate = (RabbitTemplate) map.get("rabbitTemplate");
         String exchangeName = (String) map.get("exchangeName");
         String routingKey = (String) map.get("routingKey");
         this.sendMsg3(rabbitTemplate, exchangeName, routingKey, msg, msgId);
     }
 
-    public void sendMsg9(Integer eqpsIndex, Integer eqsIndex, Object msg, String msgId, String returnedMsg) {
-        HashMap<String, Object> map = this.getMapByIndex(eqpsIndex, eqsIndex);
+    public void sendMsg9(Integer rpIndex, Integer eqIndex, Object msg, String msgId, String returnedMsg) {
+        HashMap<String, Object> map = this.getMapByIndex(rpIndex, eqIndex);
         RabbitTemplate rabbitTemplate = (RabbitTemplate) map.get("rabbitTemplate");
         String exchangeName = (String) map.get("exchangeName");
         String routingKey = (String) map.get("routingKey");
         this.sendMsg4(rabbitTemplate, exchangeName, routingKey, msg, msgId, returnedMsg);
     }
 
-    public void sendMsg10(Integer eqpsIndex, Integer eqsIndex, Object msg, CorrelationData correlationData) {
-        HashMap<String, Object> map = this.getMapByIndex(eqpsIndex, eqsIndex);
+    public void sendMsg10(Integer rpIndex, Integer eqIndex, Object msg, CorrelationData correlationData) {
+        HashMap<String, Object> map = this.getMapByIndex(rpIndex, eqIndex);
         RabbitTemplate rabbitTemplate = (RabbitTemplate) map.get("rabbitTemplate");
         String exchangeName = (String) map.get("exchangeName");
         String routingKey = (String) map.get("routingKey");
@@ -369,24 +468,24 @@ public class RabbitService {
         }, correlationData);
     }
 
-    public void sendDelayed6(Integer eqpsIndex, Integer eqsIndex, Object msg, long time) {
-        HashMap<String, Object> map = this.getMapByIndex(eqpsIndex, eqsIndex);
+    public void sendDelayed6(Integer rpIndex, Integer eqIndex, Object msg, long time) {
+        HashMap<String, Object> map = this.getMapByIndex(rpIndex, eqIndex);
         RabbitTemplate rabbitTemplate = (RabbitTemplate) map.get("rabbitTemplate");
         String exchangeName = (String) map.get("exchangeName");
         String routingKey = (String) map.get("routingKey");
         this.sendDelayed(rabbitTemplate, exchangeName, routingKey, msg, time);
     }
 
-    public void sendDelayed7(Integer eqpsIndex, Integer eqsIndex, Object msg, long time) {
-        HashMap<String, Object> map = this.getMapByIndex(eqpsIndex, eqsIndex);
+    public void sendDelayed7(Integer rpIndex, Integer eqIndex, Object msg, long time) {
+        HashMap<String, Object> map = this.getMapByIndex(rpIndex, eqIndex);
         RabbitTemplate rabbitTemplate = (RabbitTemplate) map.get("rabbitTemplate");
         String exchangeName = (String) map.get("exchangeName");
         String routingKey = (String) map.get("routingKey");
         this.sendDelayed2(rabbitTemplate, exchangeName, routingKey, msg, time);
     }
 
-    public void sendDelayed8(Integer eqpsIndex, Integer eqsIndex, Object msg, long time, String msgId) {
-        HashMap<String, Object> map = this.getMapByIndex(eqpsIndex, eqsIndex);
+    public void sendDelayed8(Integer rpIndex, Integer eqIndex, Object msg, long time, String msgId) {
+        HashMap<String, Object> map = this.getMapByIndex(rpIndex, eqIndex);
         RabbitTemplate rabbitTemplate = (RabbitTemplate) map.get("rabbitTemplate");
         String exchangeName = (String) map.get("exchangeName");
         String routingKey = (String) map.get("routingKey");
@@ -396,13 +495,13 @@ public class RabbitService {
     /**
      * 设置RabbitTemplate是否需要设置两个回调函数,发布event时间
      *
-     * @param eqpsIndex
+     * @param rpIndex
      * @param hasConfirmCallback
      * @param hasReturnCallback
      * @return
      */
-    public RabbitTemplate setCallback(Integer eqpsIndex, Boolean hasConfirmCallback, Boolean hasReturnCallback) {
-        HashMap<String, Object> map = this.getMapByEqpsIndex(eqpsIndex);
+    public RabbitTemplate setCallback(Integer rpIndex, Boolean hasConfirmCallback, Boolean hasReturnCallback) {
+        HashMap<String, Object> map = this.getMapByrpIndex(rpIndex);
         ConfirmType confirmType = (ConfirmType) map.get("publisherConfirmType");
         RabbitTemplate rabbitTemplate = (RabbitTemplate) map.get("rabbitTemplate");
         if (ConfirmType.CORRELATED.equals(confirmType) && hasConfirmCallback) {
@@ -442,44 +541,27 @@ public class RabbitService {
         return rabbitTemplate;
     }
 
-    public void sendDelayed9(Integer eqpsIndex, Integer eqsIndex, Object msg, long time, String msgId, String returnedMsg) {
-        HashMap<String, Object> map = this.getMapByIndex(eqpsIndex, eqsIndex);
+    public void sendDelayed9(Integer rpIndex, Integer eqIndex, Object msg, long time, String msgId, String returnedMsg) {
+        HashMap<String, Object> map = this.getMapByIndex(rpIndex, eqIndex);
         RabbitTemplate rabbitTemplate = (RabbitTemplate) map.get("rabbitTemplate");
         String exchangeName = (String) map.get("exchangeName");
         String routingKey = (String) map.get("routingKey");
         this.sendDelayed4(rabbitTemplate, exchangeName, routingKey, msg, time, msgId, returnedMsg);
     }
 
-    public void sendDelayed10(Integer eqpsIndex, Integer eqsIndex, Object msg, long time, CorrelationData correlationData) {
-        HashMap<String, Object> map = this.getMapByIndex(eqpsIndex, eqsIndex);
+    public void sendDelayed10(Integer rpIndex, Integer eqIndex, Object msg, long time, CorrelationData correlationData) {
+        HashMap<String, Object> map = this.getMapByIndex(rpIndex, eqIndex);
         RabbitTemplate rabbitTemplate = (RabbitTemplate) map.get("rabbitTemplate");
         String exchangeName = (String) map.get("exchangeName");
         String routingKey = (String) map.get("routingKey");
         this.sendDelayed5(rabbitTemplate, exchangeName, routingKey, msg, time, correlationData);
     }
 
-    public RabbitProperties getRabbitPropertiesByEqpsIndex(Integer eqpsIndex) {
+    public RabbitProperties getRabbitPropertiesByrpIndex(Integer rpIndex) {
         RabbitConfig rabbitConfig = ZlfMqSpringUtils.getBean(RabbitConfig.class);
         List<RabbitProperties> rps = rabbitConfig.getRps();
         if (CollectionUtil.isNotEmpty(rps)) {
-            return rps.get(eqpsIndex);
-        }
-        return null;
-    }
-
-    public ExchangeQueueProperties getExchangeQueuePropertiesByEqpsIndex(Integer eqpsIndex) {
-        ExchangeQueueConfig eqcBean = ZlfMqSpringUtils.getBean(ExchangeQueueConfig.class);
-        List<ExchangeQueueProperties> eqps = eqcBean.getEqps();
-        if (CollectionUtil.isNotEmpty(eqps)) {
-            return eqps.get(eqpsIndex);
-        }
-        return null;
-    }
-
-    public ExchangeQueueDto getExchangeQueueDtoByEqsIndex(ExchangeQueueProperties exchangeQueueProperties, Integer eqsIndex) {
-        List<ExchangeQueueDto> eqs = exchangeQueueProperties.getEqs();
-        if (CollectionUtil.isNotEmpty(eqs)) {
-            return eqs.get(eqsIndex);
+            return rps.get(rpIndex);
         }
         return null;
     }
@@ -541,49 +623,59 @@ public class RabbitService {
         }
     }
 
-    public HashMap<String, Object> getMapByEqpsIndex(Integer eqpsIndex) {
+    public HashMap<String, Object> getMapByrpIndex(Integer rpIndex) {
         HashMap<String, Object> map = new HashMap<>();
-        RabbitProperties rabbitProperties = this.getRabbitPropertiesByEqpsIndex(eqpsIndex);
+        RabbitProperties rabbitProperties = this.getRabbitPropertiesByrpIndex(rpIndex);
         if (Objects.isNull(rabbitProperties)) {
-            throw new RuntimeException("对应第" + eqpsIndex + "个的RabbitProperties未配置请检查");
+            throw new RuntimeException("对应第" + rpIndex + "个的RabbitProperties未配置请检查");
         }
         map.put("publisherConfirmType", rabbitProperties.getPublisherConfirmType());
         map.put("publisherReturns", rabbitProperties.getPublisherReturns());
         map.put("mandatory", rabbitProperties.getTemplate().getMandatory());
-        RabbitTemplate rabbitTemplate = (RabbitTemplate) ZlfMqSpringUtils.getApplicationContext().getBean(ZlfMqRegistrarBeanNamePrefix.rabbitTemplatePrefix + eqpsIndex);
+        RabbitTemplate rabbitTemplate = (RabbitTemplate) ZlfMqSpringUtils.getApplicationContext().getBean(ZlfMqRegistrarBeanNamePrefix.rabbitTemplatePrefix + rpIndex);
         if (Objects.isNull(rabbitTemplate)) {
-            throw new RuntimeException("获取对应第" + eqpsIndex + "个的RabbitTemplate的bean未配置请检查");
+            throw new RuntimeException("获取对应第" + rpIndex + "个的RabbitTemplate的bean未配置请检查");
         }
         map.put("rabbitTemplate", rabbitTemplate);
         return map;
     }
 
-
-    private HashMap<String, Object> getMapByIndex(Integer eqpsIndex, Integer eqsIndex) {
+    private HashMap<String, Object> getMapByIndex(Integer rpIndex, Integer eqIndex) {
         HashMap<String, Object> map = new HashMap<>();
-        ExchangeQueueProperties exchangeQueueProperties = this.getExchangeQueuePropertiesByEqpsIndex(eqpsIndex);
-        if (Objects.isNull(exchangeQueueProperties)) {
-            throw new RuntimeException("对应第" + eqpsIndex + "个的ExchangeQueueProperties未配置请检查");
+        RabbitConfig rabbitConfig = ZlfMqSpringUtils.getBean(RabbitConfig.class);
+        if (Objects.isNull(rabbitConfig)) {
+            throw new RuntimeException("rabbitConfig不存在!");
         }
-        map.put("exchangeQueueProperties", exchangeQueueProperties);
-        ExchangeQueueDto exchangeQueueDtoByEqsIndex = this.getExchangeQueueDtoByEqsIndex(exchangeQueueProperties, eqsIndex);
-        if (Objects.isNull(exchangeQueueDtoByEqsIndex)) {
-            throw new RuntimeException("对应第" + eqpsIndex + "-" + eqsIndex + "个的ExchangeQueueDto未配置请检查");
+        List<RabbitProperties> rps = rabbitConfig.getRps();
+        if (CollectionUtil.isEmpty(rps)) {
+            throw new RuntimeException("rabbitConfig中的rps不为空!");
         }
-        map.put("exchangeQueueDtoByEqsIndex", exchangeQueueDtoByEqsIndex);
-        RabbitTemplate rabbitTemplate = (RabbitTemplate) ZlfMqSpringUtils.getApplicationContext().getBean(ZlfMqRegistrarBeanNamePrefix.rabbitTemplatePrefix + eqpsIndex);
+        RabbitProperties rabbitProperties = rps.get(rpIndex);
+        if (Objects.isNull(rabbitProperties)) {
+            throw new RuntimeException("rpIndex为" + rpIndex + "的rabbitProperties不存在!");
+        }
+        List<ExchangeQueueDto> eqs = rabbitProperties.getEqs();
+        if (CollectionUtil.isEmpty(eqs)) {
+            throw new RuntimeException("rpIndex为:" + rpIndex + "对应的eqs列表不存在!");
+        }
+        ExchangeQueueDto exchangeQueueDtoByeqIndex = eqs.get(eqIndex);
+        if (Objects.isNull(exchangeQueueDtoByeqIndex)) {
+            throw new RuntimeException("rpIndex为:" + rpIndex + ",eqIndex为:" + eqIndex + "对应的eqs元素不存在!");
+        }
+        map.put("exchangeQueueDtoByeqIndex", exchangeQueueDtoByeqIndex);
+        RabbitTemplate rabbitTemplate = (RabbitTemplate) ZlfMqSpringUtils.getApplicationContext().getBean(ZlfMqRegistrarBeanNamePrefix.rabbitTemplatePrefix + rpIndex);
         if (Objects.isNull(rabbitTemplate)) {
-            throw new RuntimeException("获取对应第" + eqpsIndex + "个的RabbitTemplate的bean未配置请检查");
+            throw new RuntimeException("获取对应第" + rpIndex + "个的RabbitTemplate的bean未配置请检查");
         }
         map.put("rabbitTemplate", rabbitTemplate);
-        String exchangeName = exchangeQueueDtoByEqsIndex.getExchangeName();
+        String exchangeName = exchangeQueueDtoByeqIndex.getExchangeName();
         if (StringUtils.isEmpty(exchangeName)) {
-            throw new RuntimeException("对应第" + eqpsIndex + "-" + eqsIndex + "个的exchangeName未配置请检查");
+            throw new RuntimeException("对应第" + rpIndex + "-" + eqIndex + "个的exchangeName未配置请检查");
         }
         map.put("exchangeName", exchangeName);
-        String routingKey = exchangeQueueDtoByEqsIndex.getRoutingKey();
+        String routingKey = exchangeQueueDtoByeqIndex.getRoutingKey();
         if (StringUtils.isEmpty(routingKey)) {
-            throw new RuntimeException("对应第" + eqpsIndex + "-" + eqsIndex + "个的routingKey未配置请检查");
+            throw new RuntimeException("对应第" + rpIndex + "-" + eqIndex + "个的routingKey未配置请检查");
         }
         map.put("routingKey", routingKey);
         return map;

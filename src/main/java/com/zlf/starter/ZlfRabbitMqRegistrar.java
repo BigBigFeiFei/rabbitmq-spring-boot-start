@@ -2,12 +2,8 @@ package com.zlf.starter;
 
 import cn.hutool.core.collection.CollectionUtil;
 import com.alibaba.fastjson.JSON;
-import com.rabbitmq.client.Channel;
-import com.zlf.config.ExchangeQueueConfig;
-import com.zlf.config.ExchangeQueueProperties;
 import com.zlf.config.RabbitConfig;
 import com.zlf.config.RabbitProperties;
-import com.zlf.config.RabbitProperties.AmqpContainer;
 import com.zlf.config.RabbitProperties.Cache;
 import com.zlf.config.RabbitProperties.Cache.Connection;
 import com.zlf.config.RabbitProperties.ContainerType;
@@ -17,56 +13,65 @@ import com.zlf.config.RabbitProperties.Retry;
 import com.zlf.config.RabbitProperties.SimpleContainer;
 import com.zlf.config.RabbitProperties.Template;
 import com.zlf.constants.ErrorExchangeQueueInfo;
+import com.zlf.dto.EqbBeanInfo;
 import com.zlf.dto.ExchangeQueueDto;
 import com.zlf.enums.DelayTypeEnum;
 import com.zlf.enums.ExchangeTypeEnum;
 import com.zlf.enums.FunctionTypeEnum;
-import com.zlf.service.RabbitService;
-import lombok.SneakyThrows;
+import lombok.Data;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
-import org.springframework.amqp.core.AbstractExchange;
 import org.springframework.amqp.core.Binding;
+import org.springframework.amqp.core.CustomExchange;
+import org.springframework.amqp.core.DirectExchange;
+import org.springframework.amqp.core.FanoutExchange;
+import org.springframework.amqp.core.HeadersExchange;
+import org.springframework.amqp.core.Message;
 import org.springframework.amqp.core.Queue;
-import org.springframework.amqp.rabbit.config.AbstractRabbitListenerContainerFactory;
+import org.springframework.amqp.core.TopicExchange;
 import org.springframework.amqp.rabbit.config.DirectRabbitListenerContainerFactory;
-import org.springframework.amqp.rabbit.config.RetryInterceptorBuilder;
 import org.springframework.amqp.rabbit.config.SimpleRabbitListenerContainerFactory;
+import org.springframework.amqp.rabbit.config.StatefulRetryOperationsInterceptorFactoryBean;
+import org.springframework.amqp.rabbit.config.StatelessRetryOperationsInterceptorFactoryBean;
 import org.springframework.amqp.rabbit.connection.CachingConnectionFactory;
 import org.springframework.amqp.rabbit.connection.CachingConnectionFactory.ConfirmType;
 import org.springframework.amqp.rabbit.connection.RabbitConnectionFactoryBean;
 import org.springframework.amqp.rabbit.core.RabbitAdmin;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
-import org.springframework.amqp.rabbit.retry.MessageRecoverer;
+import org.springframework.amqp.rabbit.retry.ImmediateRequeueMessageRecoverer;
+import org.springframework.amqp.rabbit.retry.RejectAndDontRequeueRecoverer;
 import org.springframework.amqp.rabbit.retry.RepublishMessageRecoverer;
-import org.springframework.amqp.rabbit.support.ValueExpression;
 import org.springframework.amqp.support.converter.Jackson2JsonMessageConverter;
 import org.springframework.beans.BeansException;
-import org.springframework.beans.factory.BeanFactory;
-import org.springframework.beans.factory.BeanFactoryAware;
-import org.springframework.beans.factory.config.ConfigurableBeanFactory;
+import org.springframework.beans.factory.InitializingBean;
+import org.springframework.beans.factory.config.BeanDefinition;
+import org.springframework.beans.factory.support.BeanDefinitionBuilder;
 import org.springframework.beans.factory.support.BeanDefinitionRegistry;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.context.properties.ConfigurationProperties;
-import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.context.properties.PropertyMapper;
 import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.context.ApplicationContext;
+import org.springframework.context.ApplicationContextAware;
 import org.springframework.context.EnvironmentAware;
-import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.ImportBeanDefinitionRegistrar;
 import org.springframework.core.annotation.AnnotationUtils;
 import org.springframework.core.env.Environment;
 import org.springframework.core.type.AnnotationMetadata;
 import org.springframework.retry.backoff.ExponentialBackOffPolicy;
+import org.springframework.retry.interceptor.MethodArgumentsKeyGenerator;
+import org.springframework.retry.interceptor.NewMethodArgumentsIdentifier;
 import org.springframework.retry.policy.SimpleRetryPolicy;
 import org.springframework.retry.support.RetryTemplate;
 import org.springframework.util.CollectionUtils;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * spring:
@@ -82,230 +87,486 @@ import java.util.Objects;
  *
  * @author zlf
  */
+@Data
 @Slf4j
-@Configuration(proxyBeanMethods = false)
-@ConditionalOnClass({RabbitTemplate.class, Channel.class})
-@EnableConfigurationProperties(RabbitConfig.class)
-public class ZlfRabbitMqRegistrar implements ImportBeanDefinitionRegistrar, EnvironmentAware, BeanFactoryAware {
+public class ZlfRabbitMqRegistrar implements
+        ImportBeanDefinitionRegistrar,
+        InitializingBean,
+        EnvironmentAware,
+        ApplicationContextAware {
 
-    private BeanFactory beanFactory;
+    /**
+     * 容器上下文
+     */
+    private ApplicationContext applicationContext;
+
+    /**
+     * 连接工厂beanNames
+     */
+    private ConcurrentHashMap<Integer, String> ccfMaps = new ConcurrentHashMap<>();
+
+    /**
+     * 监听工厂beanNames
+     */
+    private ConcurrentHashMap<Integer, String> lsMaps;
+
+    /**
+     * 配置信息
+     */
     private RabbitConfig rabbitConfig;
-    private ExchangeQueueConfig exchangeQueueConfig;
 
-    @SneakyThrows
+    /**
+     * 本类的beanName
+     */
+    private String zrBeanName = ZlfRabbitMqRegistrar.class.getSimpleName();
+
+    /**
+     * 配置注册bean定义
+     *
+     * @param importingClassMetadata
+     * @param registry
+     */
     @Override
-    public void registerBeanDefinitions(AnnotationMetadata annotationMetadata, BeanDefinitionRegistry beanDefinitionRegistry) {
+    public void registerBeanDefinitions(AnnotationMetadata importingClassMetadata, BeanDefinitionRegistry registry) {
         List<RabbitProperties> rps = rabbitConfig.getRps();
         if (CollectionUtils.isEmpty(rps)) {
             throw new RuntimeException("rabbitMq的rps配置不为空,请检查配置!");
         }
-        log.info("zlf.registerBeanDefinitions:rps.size:{},rps:{}", rps.size(), JSON.toJSONString(rps));
-        List<ExchangeQueueProperties> eqps = exchangeQueueConfig.getEqps();
-        if (CollectionUtils.isEmpty(eqps)) {
-            throw new RuntimeException("rabbitMq的eqps配置不为空,请检查配置!");
+        ConcurrentHashMap<Integer, String> lsMap = new ConcurrentHashMap<>();
+        if (!registry.containsBeanDefinition(zrBeanName)) {
+            BeanDefinitionBuilder zrBeanNameBeanBdBuilder = BeanDefinitionBuilder
+                    .genericBeanDefinition(ZlfRabbitMqRegistrar.class);
+            zrBeanNameBeanBdBuilder.addPropertyValue("lsMaps", lsMap);
+            registry.registerBeanDefinition(zrBeanName, zrBeanNameBeanBdBuilder.getBeanDefinition());
         }
-        log.info("zlf.registerBeanDefinitions:eqps.size:{},rps:{}", eqps.size(), JSON.toJSONString(eqps));
+        log.info("zlf.postProcessBeanDefinitionRegistry:rps.size:{},rps:{}", rps.size(), JSON.toJSONString(rps));
         for (int i = 0; i < rps.size(); i++) {
-            this.checkRabbitProperties(rps.get(i));
-            CachingConnectionFactory cachingConnectionFactory = new CachingConnectionFactory(getRabbitConnectionFactoryBean(rps.get(i)).getObject());
-            cachingConnectionFactory.setAddresses(rps.get(i).determineAddresses());
-            cachingConnectionFactory.setPublisherReturns(rps.get(i).getPublisherReturns());
-            cachingConnectionFactory.setPublisherConfirmType(rps.get(i).getPublisherConfirmType());
-            Cache.Channel channel = rps.get(i).getCache().getChannel();
+            List<EqbBeanInfo> eqbBeanInfos = new ArrayList<>();
+            RabbitProperties rabbitProperties = rps.get(i);
+            this.checkRabbitProperties(rabbitProperties);
+            this.registerExchangeQueue(registry, rabbitProperties, i, eqbBeanInfos);
+            this.registerDefaultExchangeQueue(registry, rabbitProperties, i, eqbBeanInfos);
+            if (rabbitProperties.getHasErrorExchangeQueue()) {
+                this.registerErrorExchangeQueue(registry, i, eqbBeanInfos);
+            }
+            //构建生产者的连接工厂bean定义注册
+            try {
+                this.registerCachingConnectionFactory(registry, rps.get(i), i);
+            } catch (Exception e) {
+                throw new RuntimeException("zlf.registerBeanDefinitions.bean定义异常");
+            }
+            //构建RabbitTemplate和RabbitAdmin的bean定义注册
+            this.registerRabbitTemplateAndRabbitAdmin(registry, rps.get(i), i, eqbBeanInfos);
+            //构建消费者的连接工厂bean定义注册
+            this.registerRabbitListenerContainerFactory(registry, rps.get(i), i, lsMap);
+        }
+    }
+
+
+    /**
+     * 注册消息转换器bean定义
+     */
+    private void registerJackson2JsonMessageConverter(BeanDefinitionRegistry beanDefinitionRegistry, String messageConverterBeanName) {
+        if (!beanDefinitionRegistry.containsBeanDefinition(messageConverterBeanName)) {
+            BeanDefinitionBuilder j2jBdBuilder = BeanDefinitionBuilder
+                    .genericBeanDefinition(Jackson2JsonMessageConverter.class);
+            beanDefinitionRegistry.registerBeanDefinition(messageConverterBeanName, j2jBdBuilder.getBeanDefinition());
+        }
+    }
+
+
+    /**
+     * 缓存链接工厂bean定义
+     */
+    private void registerCachingConnectionFactory(BeanDefinitionRegistry beanDefinitionRegistry, RabbitProperties rabbitProperties, Integer i) throws Exception {
+        String cachingConnectionFactoryBeanName = CachingConnectionFactory.class.getName() + i;
+        if (!beanDefinitionRegistry.containsBeanDefinition(cachingConnectionFactoryBeanName)) {
+            BeanDefinitionBuilder ccfBdBuilder = BeanDefinitionBuilder
+                    .genericBeanDefinition(CachingConnectionFactory.class)
+                    .addConstructorArgValue(getRabbitConnectionFactoryBean(rabbitProperties).getObject())
+                    .addPropertyValue("addresses", rabbitProperties.determineAddresses())
+                    .addPropertyValue("publisherReturns", rabbitProperties.getPublisherReturns())
+                    .addPropertyValue("publisherConfirmType", rabbitProperties.getPublisherConfirmType());
+            Cache.Channel channel = rabbitProperties.getCache().getChannel();
             if (Objects.nonNull(channel.getSize())) {
-                cachingConnectionFactory.setChannelCacheSize(channel.getSize());
+                ccfBdBuilder.addPropertyValue("channelCacheSize", channel.getSize());
             }
             if (Objects.nonNull(channel.getCheckoutTimeout())) {
-                Duration checkoutTimeout = channel.getCheckoutTimeout();
-                cachingConnectionFactory.setChannelCheckoutTimeout(checkoutTimeout.toMillis());
+                ccfBdBuilder.addPropertyValue("channelCheckoutTimeout", channel.getCheckoutTimeout().toMillis());
             }
-            Connection connection = rps.get(i).getCache().getConnection();
+            Connection connection = rabbitProperties.getCache().getConnection();
             if (Objects.nonNull(connection.getMode())) {
-                cachingConnectionFactory.setCacheMode(connection.getMode());
+                ccfBdBuilder.addPropertyValue("cacheMode", connection.getMode());
             }
             if (Objects.nonNull(connection.getSize())) {
-                cachingConnectionFactory.setConnectionCacheSize(connection.getSize());
+                ccfBdBuilder.addPropertyValue("connectionCacheSize", connection.getSize());
             }
             // 注册cachingConnectionFactory的bean
-            ((ConfigurableBeanFactory) this.beanFactory).registerSingleton(CachingConnectionFactory.class.getName() + i, cachingConnectionFactory);
-            log.info("zlf.ConfigurableBeanFactory注册完成,beanName:{}", CachingConnectionFactory.class.getName() + i);
-            // 注册RabbitAdmin的bean
-            RabbitAdmin rabbitAdmin = new RabbitAdmin(cachingConnectionFactory);
-            ((ConfigurableBeanFactory) this.beanFactory).registerSingleton(RabbitAdmin.class.getName() + i, rabbitAdmin);
-            log.info("zlf.RabbitAdmin注册完成,beanName:{}", RabbitAdmin.class.getName() + i);
-            //构建发送的RabbitTemplate实例关联连接工厂
-            Jackson2JsonMessageConverter jackson2JsonMessageConverter = new Jackson2JsonMessageConverter();
-            RabbitTemplate rabbitTemplate = new RabbitTemplate(cachingConnectionFactory);
-            rabbitTemplate.setMessageConverter(jackson2JsonMessageConverter);
-            Template template = rps.get(i).getTemplate();
-            ConfirmType publisherConfirmType = rps.get(i).getPublisherConfirmType();
-            log.info("第{}个配置的publisherConfirmType:{}", i, JSON.toJSONString(publisherConfirmType));
-            //生产者confirm
-            /**
-             * publish-confirm-type：开启publisher-confirm，这里支持两种类型：
-             * simple：【同步】等待confirm结果，直到超时（可能引起代码阻塞）
-             * correlated：【异步】回调，定义ConfirmCallback，MQ返回结果时会回调这个ConfirmCallback
-             * publish-returns：开启publish-return功能，同样是基于callback机制，不过是定义ReturnCallback
-             * template.mandatory：
-             * 定义当消息从交换机路由到队列失败时的策略。
-             * 【true，则调用ReturnCallback；false：则直接丢弃消息】
-             */
-            if (ConfirmType.CORRELATED.equals(publisherConfirmType)) {
-                rabbitTemplate.setConfirmCallback((correlationData, ack, cause) -> {
-                    if (Objects.nonNull(correlationData)) {
-                        if (Objects.nonNull(ack) && ack) {
-                            log.info("消息发送成功->correlationData:{}", JSON.toJSONString(correlationData));
-                        } else if (StringUtils.isNotBlank(cause)) {
-                            log.error("消息->correlationData:{}->发送失败原因->{}", JSON.toJSONString(correlationData), cause);
-                        }
-                    }
-                    if (Objects.nonNull(ack) && ack) {
-                        log.info("消息发送成功ack:{}", ack);
-                    }
-                    if (StringUtils.isNotBlank(cause)) {
-                        log.error("消息发送失败原因->cause:{}", cause);
-                    }
-                    if (Objects.isNull(correlationData) && Objects.isNull(ack) && StringUtils.isEmpty(cause)) {
-                        log.info("消息发送成功,收到correlationData,ack,cause都是null");
-                    }
-                });
+            beanDefinitionRegistry.registerBeanDefinition(cachingConnectionFactoryBeanName, ccfBdBuilder.getBeanDefinition());
+            log.info("zlf.ConfigurableBeanFactory注册完成,beanName:{}", cachingConnectionFactoryBeanName);
+            ccfMaps.put(i, cachingConnectionFactoryBeanName);
+        }
+    }
+
+    /**
+     * 注册监听工厂
+     *
+     * @param beanDefinitionRegistry
+     * @param rabbitProperties
+     * @param i
+     * @param lsMap
+     */
+    private void registerRabbitListenerContainerFactory(BeanDefinitionRegistry beanDefinitionRegistry, RabbitProperties rabbitProperties, Integer i, ConcurrentHashMap<Integer, String> lsMap) {
+        //构建监听工厂实例并注入
+        RabbitProperties.Listener listener = rabbitProperties.getListener();
+        ContainerType type = listener.getType();
+        RabbitProperties.AmqpContainer amqpContainer = null;
+        BeanDefinitionBuilder rlcfBdBuilder = null;
+        if (ContainerType.SIMPLE.equals(type)) {
+            rlcfBdBuilder = BeanDefinitionBuilder
+                    .genericBeanDefinition(SimpleRabbitListenerContainerFactory.class);
+            amqpContainer = listener.getSimple();
+        } else if (ContainerType.DIRECT.equals(type)) {
+            rlcfBdBuilder = BeanDefinitionBuilder
+                    .genericBeanDefinition(DirectRabbitListenerContainerFactory.class);
+            amqpContainer = listener.getDirect();
+        }
+        if (Objects.nonNull(rlcfBdBuilder)) {
+            rlcfBdBuilder.addPropertyReference("connectionFactory", ccfMaps.get(i));
+            rlcfBdBuilder.addPropertyValue("autoStartup", amqpContainer.isAutoStartup());
+            if (StringUtils.isNotEmpty(rabbitProperties.getMessageConverterBeanName())) {
+                rlcfBdBuilder.addPropertyReference("messageConverter", rabbitProperties.getMessageConverterBeanName());
+            } else {
+                String messageConverterBeanName = "messageConverter" + i;
+                rlcfBdBuilder.addPropertyReference("messageConverter", messageConverterBeanName);
             }
-            Boolean publisherReturns = rps.get(i).getPublisherReturns();
-            Boolean mandatory = template.getMandatory();
-            log.info("第{}个配置的publisherReturns:{},mandatory:{}", i, publisherReturns, mandatory);
-            //消息回调
-            //开启强制回调
-            if (mandatory && publisherReturns) {
-                rabbitTemplate.setMandatory(template.getMandatory());
-                rabbitTemplate.setMandatoryExpression(new ValueExpression<>(template.getMandatory()));
-                //设置消息回调
-                rabbitTemplate.setReturnCallback((message, replyCode, replyText, exchange, routingKey) -> {
-                    log.error("消息->{}路由失败", message);
-                    // 如果有需要的话，重发消息
-                });
+            if (Objects.nonNull(amqpContainer.getAcknowledgeMode())) {
+                rlcfBdBuilder.addPropertyValue("acknowledgeMode", amqpContainer.getAcknowledgeMode());
             }
-            Retry retry = rps.get(i).getTemplate().getRetry();
-            if (retry.isEnabled()) {
-                RetryTemplate retryTemplate = new RetryTemplate();
-                SimpleRetryPolicy policy = new SimpleRetryPolicy();
-                retryTemplate.setRetryPolicy(policy);
-                policy.setMaxAttempts(retry.getMaxAttempts());
-                ExponentialBackOffPolicy backOffPolicy = new ExponentialBackOffPolicy();
-                backOffPolicy.setMultiplier(retry.getMultiplier());
-                if (Objects.nonNull(retry.getMaxInterval())) {
-                    backOffPolicy.setMaxInterval(retry.getMaxInterval().toMillis());
-                }
-                rabbitTemplate.setRetryTemplate(retryTemplate);
+            if (Objects.nonNull(amqpContainer.getPrefetch())) {
+                rlcfBdBuilder.addPropertyValue("prefetchCount", amqpContainer.getPrefetch());
             }
-            Duration receiveTimeout = template.getReceiveTimeout();
-            if (Objects.nonNull(receiveTimeout)) {
-                rabbitTemplate.setReceiveTimeout(receiveTimeout.toMillis());
+            if (Objects.nonNull(amqpContainer.getDefaultRequeueRejected())) {
+                rlcfBdBuilder.addPropertyValue("defaultRequeueRejected", amqpContainer.getDefaultRequeueRejected());
             }
-            Duration replyTimeout = template.getReplyTimeout();
-            if (Objects.nonNull(replyTimeout)) {
-                rabbitTemplate.setReplyTimeout(replyTimeout.toMillis());
+            if (Objects.nonNull(amqpContainer.getIdleEventInterval())) {
+                rlcfBdBuilder.addPropertyValue("idleEventInterval", amqpContainer.getIdleEventInterval().toMillis());
             }
-            String exchange = template.getExchange();
-            if (StringUtils.isNotBlank(exchange)) {
-                rabbitTemplate.setExchange(exchange);
-            }
-            String routingKey = template.getRoutingKey();
-            if (StringUtils.isNotBlank(routingKey)) {
-                rabbitTemplate.setRoutingKey(routingKey);
-            }
-            String defaultReceiveQueue = template.getDefaultReceiveQueue();
-            if (StringUtils.isNotBlank(defaultReceiveQueue)) {
-                rabbitTemplate.setDefaultReceiveQueue(defaultReceiveQueue);
-            }
-            ((ConfigurableBeanFactory) this.beanFactory).registerSingleton(RabbitTemplate.class.getName() + i, rabbitTemplate);
-            log.info("zlf.RabbitTemplate注册完成,beanName:{}", RabbitTemplate.class.getName() + i);
-            // 不注册RabbitService
-            RabbitService rabbitService = new RabbitService();
-            //构建监听工厂实例并注入
-            ContainerType type = rps.get(i).getListener().getType();
-            if (ContainerType.SIMPLE.equals(type)) {
-                Map<String, String> errorExchangeQueueRelationship = this.createErrorExchangeQueueRelationship(String.valueOf(i), rabbitService, rabbitAdmin);
-                SimpleContainer simple = rps.get(i).getListener().getSimple();
-                //ConstructorArgumentValues cas3 = new ConstructorArgumentValues();
-                //MutablePropertyValues values3 = new MutablePropertyValues();
-                SimpleRabbitListenerContainerFactory simpleRabbitListenerContainerFactory = new SimpleRabbitListenerContainerFactory();
-                this.setRabbitListenerContainerFactoryProperty(simple, simpleRabbitListenerContainerFactory, cachingConnectionFactory, jackson2JsonMessageConverter, rabbitTemplate, errorExchangeQueueRelationship);
-                if (Objects.nonNull(simple.getConcurrency())) {
-                    //values3.add("concurrentConsumers", simple.getConcurrency());
-                    simpleRabbitListenerContainerFactory.setConcurrentConsumers(simple.getConcurrency());
-                }
-                if (Objects.nonNull(simple.getMaxConcurrency())) {
-                    //values3.add("maxConcurrentConsumers", simple.getMaxConcurrency());
-                    simpleRabbitListenerContainerFactory.setMaxConcurrentConsumers(simple.getMaxConcurrency());
-                }
-                if (Objects.nonNull(simple.getBatchSize())) {
-                    //values3.add("batchSize", simple.getBatchSize());
-                    simpleRabbitListenerContainerFactory.setBatchSize(simple.getBatchSize());
-                }
-                //SimpleRabbitListenerContainerFactory这个没有构造器注入,所以做如下调整
-                //RootBeanDefinition rootBeanDefinition3 = new RootBeanDefinition(SimpleRabbitListenerContainerFactory.class, cas3, values3);
-                //beanDefinitionRegistry.registerBeanDefinition(SimpleRabbitListenerContainerFactory.class.getName() + i, rootBeanDefinition3);
-                ((ConfigurableBeanFactory) this.beanFactory).registerSingleton(SimpleRabbitListenerContainerFactory.class.getName() + i, simpleRabbitListenerContainerFactory);
-                log.info("zlf.SimpleRabbitListenerContainerFactory注册完成,beanName:{}", SimpleRabbitListenerContainerFactory.class.getName() + i);
-            } else if (ContainerType.DIRECT.equals(type)) {
-                Map<String, String> errorExchangeQueueRelationship = this.createErrorExchangeQueueRelationship(String.valueOf(i), rabbitService, rabbitAdmin);
-                DirectContainer direct = rps.get(i).getListener().getDirect();
-                //ConstructorArgumentValues cas4 = new ConstructorArgumentValues();
-                //MutablePropertyValues values4 = new MutablePropertyValues();
-                DirectRabbitListenerContainerFactory directRabbitListenerContainerFactory = new DirectRabbitListenerContainerFactory();
-                this.setRabbitListenerContainerFactoryProperty(direct, directRabbitListenerContainerFactory, cachingConnectionFactory, jackson2JsonMessageConverter, rabbitTemplate, errorExchangeQueueRelationship);
-                if (Objects.nonNull(direct.getConsumersPerQueue())) {
-                    //values4.add("consumersPerQueue", direct.getConsumersPerQueue());
-                    directRabbitListenerContainerFactory.setConsumersPerQueue(direct.getConsumersPerQueue());
-                }
-                //DirectRabbitListenerContainerFactory这个没有构造器注入,所以做如下调整
-                //RootBeanDefinition rootBeanDefinition4 = new RootBeanDefinition(DirectRabbitListenerContainerFactory.class, cas4, values4);
-                //beanDefinitionRegistry.registerBeanDefinition(DirectRabbitListenerContainerFactory.class.getName() + i, rootBeanDefinition4);
-                ((ConfigurableBeanFactory) this.beanFactory).registerSingleton(DirectRabbitListenerContainerFactory.class.getName() + i, directRabbitListenerContainerFactory);
-                log.info("zlf.DirectRabbitListenerContainerFactory注册完成,beanName:{}", DirectRabbitListenerContainerFactory.class.getName() + i);
-            }
-            //解析注册交换机、队列和绑定关系
-            ExchangeQueueProperties exchangeQueueProperties = eqps.get(i);
-            log.info("zlf.exchangeQueueProperties:{}", JSON.toJSONString(exchangeQueueProperties));
-            Integer index = exchangeQueueProperties.getIndex();
-            log.info("zlf.exchangeQueueProperties.index:{}", index);
-            if (Objects.isNull(index)) {
-                throw new RuntimeException("exchangeQueueProperties.index不为空");
-            }
-            if (Objects.nonNull(exchangeQueueProperties)) {
-                log.info("zlf.exchangeQueueProperties:{}", JSON.toJSONString(exchangeQueueProperties));
-                List<ExchangeQueueDto> eqs = exchangeQueueProperties.getEqs();
-                if (CollectionUtil.isNotEmpty(eqs)) {
-                    for (int k = 0; k < eqs.size(); k++) {
-                        String bindingIndex = index.toString() + k;
-                        log.info("zlf.bindingIndex:{}", bindingIndex);
-                        ExchangeQueueDto exchangeQueueDto = eqs.get(k);
-                        log.info("zlf.exchangeQueueDto:{}", JSON.toJSONString(exchangeQueueDto));
-                        String functionType = exchangeQueueDto.getFunctionType();
-                        log.info("zlf.functionType:{}", functionType);
-                        if (FunctionTypeEnum.NORMAL.getFunctionType().equals(functionType)) {
-                            this.createRelationship(FunctionTypeEnum.NORMAL, exchangeQueueDto, rabbitService, rabbitAdmin, bindingIndex, false);
-                        } else if (FunctionTypeEnum.DELAY.getFunctionType().equals(functionType)) {
-                            Integer delayType = exchangeQueueDto.getDelayType();
-                            log.info("zlf.delayType:{}", delayType);
-                            if (DelayTypeEnum.ONE.getDelayType().equals(delayType)) {
-                                //延迟插件实现延迟队列
-                                String exchangeType = exchangeQueueDto.getExchangeType();
-                                if (!ExchangeTypeEnum.CUSTOM.getExchangeType().equals(exchangeType)) {
-                                    throw new RuntimeException("延迟插件实现延迟队列交换机类型exchangeType必须定义为:custom");
-                                }
-                                this.createRelationship(FunctionTypeEnum.DELAY, exchangeQueueDto, rabbitService, rabbitAdmin, bindingIndex, false);
-                            } else if (DelayTypeEnum.TWO.getDelayType().equals(delayType)) {
-                                //TTL + 死信队列实现延迟队列
-                                this.createRelationship(FunctionTypeEnum.DELAY, exchangeQueueDto, rabbitService, rabbitAdmin, bindingIndex, false);
-                            } else if (DelayTypeEnum.THREE.getDelayType().equals(delayType)) {
-                                //延迟交换机 + 消息设置setHeader("x-delay", xxx)
-                                this.createRelationship(FunctionTypeEnum.DELAY, exchangeQueueDto, rabbitService, rabbitAdmin, bindingIndex, true);
+            rlcfBdBuilder.addPropertyValue("missingQueuesFatal", amqpContainer.isMissingQueuesFatal());
+            ListenerRetry retry2 = amqpContainer.getRetry();
+            if (retry2.isEnabled()) {
+                String srpBeanName = "listenerSimpleRetryPolicy" + i;
+                String ebopBeanName = "listenerBackOffPolicy" + i;
+                String rtBeanName = "listenerRetryTemplate" + i;
+                this.registerTemplateRetryTemplate(
+                        beanDefinitionRegistry,
+                        srpBeanName,
+                        ebopBeanName,
+                        rtBeanName,
+                        retry2.getMaxAttempts(),
+                        retry2.getMultiplier(),
+                        retry2.getMaxInterval());
+                /**
+                 * 在开启重试模式后，重试次数耗尽，如果消息依然失败，则需要有MessageRecovery接口来处理，它包含三种不同的实现：
+                 *
+                 * RejectAndDontRequeueRecoverer：重试耗尽后，直接reject，【丢弃消息】【默认】就是这种方式
+                 * ImmediateRequeueMessageRecoverer：重试耗尽后，返回nack，消息重新入队（Immediate立刻重入队）（但是频率比没有配置消费失败重载机制低一些）
+                 * RepublishMessageRecoverer（推荐）：重试耗尽后，将失败消息投递到指定的交换机
+                 */
+                //消息接受拒绝后发送到异常队列(默认丢弃)
+                String msgRCoverBeanName = "messageRecoverer" + i;
+                if (!beanDefinitionRegistry.containsBeanDefinition(msgRCoverBeanName)) {
+                    String messageRecovererClassName = rabbitProperties.getMessageRecovererClassName();
+                    BeanDefinitionBuilder msgRcoverBdb = null;
+                    if (Objects.equals(messageRecovererClassName, "RepublishMessageRecoverer")) {
+                        Boolean hasErrorExchangeQueue = rabbitProperties.getHasErrorExchangeQueue();
+                        String exchangeName = null;
+                        String routingKey = null;
+                        if (hasErrorExchangeQueue) {
+                            exchangeName = ErrorExchangeQueueInfo.ERROR_EXCHANGE_PREFIX + i;
+                            routingKey = ErrorExchangeQueueInfo.ERROR_KEY_PREFIX + i;
+                        } else {
+                            Template template = rabbitProperties.getTemplate();
+                            if (Objects.nonNull(template)) {
+                                exchangeName = template.getExchange();
+                                routingKey = template.getRoutingKey();
                             }
                         }
+                        if (StringUtils.isNotEmpty(exchangeName) && StringUtils.isNotEmpty(routingKey)) {
+                            msgRcoverBdb = BeanDefinitionBuilder.genericBeanDefinition(RepublishMessageRecoverer.class);
+                            msgRcoverBdb.addConstructorArgReference(RabbitTemplate.class.getName() + i);
+                            msgRcoverBdb.addConstructorArgValue(exchangeName);
+                            msgRcoverBdb.addConstructorArgValue(routingKey);
+                        }
+                    } else if (Objects.equals(messageRecovererClassName, "ImmediateRequeueMessageRecoverer")) {
+                        msgRcoverBdb = BeanDefinitionBuilder.genericBeanDefinition(ImmediateRequeueMessageRecoverer.class);
+                    } else {
+                        msgRcoverBdb = BeanDefinitionBuilder.genericBeanDefinition(RejectAndDontRequeueRecoverer.class);
+                    }
+                    if (Objects.nonNull(msgRcoverBdb)) {
+                        beanDefinitionRegistry.registerBeanDefinition(msgRCoverBeanName, msgRcoverBdb.getBeanDefinition());
                     }
                 }
+                String riBeanName = "ri" + i;
+                if (!beanDefinitionRegistry.containsBeanDefinition(riBeanName)) {
+                    BeanDefinitionBuilder riBdb = null;
+                    if (retry2.isStateless()) {
+                        riBdb = BeanDefinitionBuilder.genericBeanDefinition(StatelessRetryOperationsInterceptorFactoryBean.class);
+                        riBdb.addPropertyReference("retryTemplate", rtBeanName);
+                        riBdb.addPropertyReference("messageRecoverer", msgRCoverBeanName);
+                    } else {
+                        riBdb = BeanDefinitionBuilder.genericBeanDefinition(StatefulRetryOperationsInterceptorFactoryBean.class);
+                        riBdb.addPropertyReference("retryTemplate", rtBeanName);
+                        riBdb.addPropertyReference("messageRecoverer", msgRCoverBeanName);
+                        String naicBeanName = "newMessageIdentifier" + i;
+                        if (!beanDefinitionRegistry.containsBeanDefinition(naicBeanName)) {
+                            BeanDefinitionBuilder naicBdb = BeanDefinitionBuilder.genericBeanDefinition(NewMethodArgumentsIdentifierClass.class);
+                            beanDefinitionRegistry.registerBeanDefinition(naicBeanName, naicBdb.getBeanDefinition());
+                            riBdb.addPropertyReference("newMessageIdentifier", naicBeanName);
+                        }
+                        String makgcBeanName = "messageKeyGenerator" + i;
+                        if (!beanDefinitionRegistry.containsBeanDefinition(makgcBeanName)) {
+                            BeanDefinitionBuilder makgcBdb = BeanDefinitionBuilder.genericBeanDefinition(MethodArgumentsKeyGeneratorClass.class);
+                            beanDefinitionRegistry.registerBeanDefinition(makgcBeanName, makgcBdb.getBeanDefinition());
+                            riBdb.addPropertyReference("messageKeyGenerator", makgcBeanName);
+                        }
+                    }
+                    if (Objects.nonNull(riBdb)) {
+                        beanDefinitionRegistry.registerBeanDefinition(riBeanName, riBdb.getBeanDefinition());
+                    }
+                }
+
+                rlcfBdBuilder.addPropertyReference("adviceChain", riBeanName);
             }
+
+            if (ContainerType.SIMPLE.equals(type)) {
+                SimpleContainer simple = listener.getSimple();
+                if (Objects.nonNull(simple.getConcurrency())) {
+                    rlcfBdBuilder.addPropertyValue("concurrentConsumers", simple.getConcurrency());
+                }
+                if (Objects.nonNull(simple.getMaxConcurrency())) {
+                    rlcfBdBuilder.addPropertyValue("maxConcurrentConsumers", simple.getMaxConcurrency());
+                }
+                if (Objects.nonNull(simple.getBatchSize())) {
+                    rlcfBdBuilder.addPropertyValue("batchSize", simple.getBatchSize());
+                }
+                String rabbitListenerContainerFactoryBeanName = SimpleRabbitListenerContainerFactory.class.getName() + i;
+                if (!beanDefinitionRegistry.containsBeanDefinition(rabbitListenerContainerFactoryBeanName)) {
+                    beanDefinitionRegistry.registerBeanDefinition(rabbitListenerContainerFactoryBeanName, rlcfBdBuilder.getBeanDefinition());
+                    log.info("zlf.SimpleRabbitListenerContainerFactory注册完成,beanName:{}", SimpleRabbitListenerContainerFactory.class.getName() + i);
+                }
+                lsMap.put(i, rabbitListenerContainerFactoryBeanName);
+            } else if (ContainerType.DIRECT.equals(type)) {
+                DirectContainer direct = listener.getDirect();
+                if (Objects.nonNull(direct.getConsumersPerQueue())) {
+                    rlcfBdBuilder.addPropertyValue("consumersPerQueue", direct.getConsumersPerQueue());
+                }
+                String rabbitListenerContainerFactoryBeanName = DirectRabbitListenerContainerFactory.class.getName() + i;
+                if (!beanDefinitionRegistry.containsBeanDefinition(rabbitListenerContainerFactoryBeanName)) {
+                    beanDefinitionRegistry.registerBeanDefinition(rabbitListenerContainerFactoryBeanName, rlcfBdBuilder.getBeanDefinition());
+                    log.info("zlf.DirectRabbitListenerContainerFactory注册完成,beanName:{}", DirectRabbitListenerContainerFactory.class.getName() + i);
+                }
+                lsMap.put(i, rabbitListenerContainerFactoryBeanName);
+            }
+        }
+    }
+
+    public class NewMethodArgumentsIdentifierClass implements NewMethodArgumentsIdentifier {
+
+        @Override
+        public boolean isNew(Object[] args) {
+            Message message = argToMessage(args);
+            if (Objects.nonNull(message)) {
+                return !message.getMessageProperties().isRedelivered();
+            }
+            return false;
+        }
+    }
+
+    public class MethodArgumentsKeyGeneratorClass implements MethodArgumentsKeyGenerator {
+
+        @Override
+        public Object getKey(Object[] item) {
+            Message message = argToMessage(item);
+            if (Objects.nonNull(message)) {
+                String messageId = message.getMessageProperties().getMessageId();
+                if (messageId == null && message.getMessageProperties().isRedelivered()) {
+                    message.getMessageProperties().setFinalRetryForMessageWithNoId(true);
+                }
+                return messageId;
+            }
+            return UUID.randomUUID();
+        }
+    }
+
+    private Message argToMessage(Object[] args) {
+        Object arg = args[1];
+        Message message = null;
+        if (arg instanceof Message) {
+            message = (Message) arg;
+        } else if (arg instanceof List) {
+            message = ((List<Message>) arg).get(0);
+        }
+        return message;
+    }
+
+    /**
+     * rabbitTemplate的bean定义
+     */
+    private void registerRabbitTemplateAndRabbitAdmin(BeanDefinitionRegistry beanDefinitionRegistry, RabbitProperties rabbitProperties, Integer i, List<EqbBeanInfo> eqbBeanInfos) {
+        String index = "" + i;
+        BeanDefinitionBuilder rtBdBuilder = BeanDefinitionBuilder
+                .genericBeanDefinition(RabbitTemplate.class)
+                .addConstructorArgReference(ccfMaps.get(i));
+        String rabbitTemplateBeanName = this.getRabbitTemplateBeanName(beanDefinitionRegistry, rtBdBuilder, rabbitProperties, index, rabbitProperties.getConfirmCallbackBeanName(), rabbitProperties.getReturnCallbackBeanName());
+        // 注册RabbitAdmin的bean定义
+        BeanDefinitionBuilder adBdBuilder = BeanDefinitionBuilder
+                .genericBeanDefinition(RabbitAdmin.class)
+                .addConstructorArgReference(rabbitTemplateBeanName)
+                .addPropertyValue("eqbBeanInfos", eqbBeanInfos);
+        String rabbitAdminBeanName = RabbitAdmin.class.getName() + "_" + i;
+        if (!beanDefinitionRegistry.containsBeanDefinition(rabbitAdminBeanName)) {
+            beanDefinitionRegistry.registerBeanDefinition(rabbitAdminBeanName, adBdBuilder.getBeanDefinition());
+            log.info("zlf.RabbitAdmin注册完成,beanName:{}", rabbitAdminBeanName);
+        }
+    }
+
+    /**
+     * RabbitTemplate的bean属性设置及获取beanName
+     *
+     * @param rtBdBuilder
+     * @param rabbitProperties
+     * @param index
+     * @param confirmCallbackBeanName
+     * @param returnCallbackBeanName
+     * @return
+     */
+    private String getRabbitTemplateBeanName(BeanDefinitionRegistry beanDefinitionRegistry,
+                                             BeanDefinitionBuilder rtBdBuilder,
+                                             RabbitProperties rabbitProperties,
+                                             String index,
+                                             String confirmCallbackBeanName,
+                                             String returnCallbackBeanName) {
+        if (StringUtils.isNotEmpty(rabbitProperties.getMessageConverterBeanName())) {
+            rtBdBuilder.addPropertyReference("messageConverter", rabbitProperties.getMessageConverterBeanName());
+        } else {
+            String messageConverterBeanName = "messageConverter" + index;
+            this.registerJackson2JsonMessageConverter(beanDefinitionRegistry, messageConverterBeanName);
+            rtBdBuilder.addPropertyReference("messageConverter", messageConverterBeanName);
+        }
+        Template template = rabbitProperties.getTemplate();
+        ConfirmType publisherConfirmType = rabbitProperties.getPublisherConfirmType();
+        log.info("第{}个配置的publisherConfirmType:{}", index, JSON.toJSONString(publisherConfirmType));
+        //生产者confirm
+        /**
+         * publish-confirm-type：开启publisher-confirm，这里支持两种类型：
+         * simple：【同步】等待confirm结果，直到超时（可能引起代码阻塞）
+         * correlated：【异步】回调，定义ConfirmCallback，MQ返回结果时会回调这个ConfirmCallback
+         * publish-returns：开启publish-return功能，同样是基于callback机制，不过是定义ReturnCallback
+         * template.mandatory：
+         * 定义当消息从交换机路由到队列失败时的策略。
+         * 【true，则调用ReturnCallback；false：则直接丢弃消息】
+         */
+        if (ConfirmType.CORRELATED.equals(publisherConfirmType)) {
+            if (StringUtils.isNotEmpty(confirmCallbackBeanName)) {
+                rtBdBuilder.addPropertyReference("confirmCallback", confirmCallbackBeanName);
+            }
+        }
+        Boolean publisherReturns = rabbitProperties.getPublisherReturns();
+        Boolean mandatory = template.getMandatory();
+        log.info("第{}个配置的publisherReturns:{},mandatory:{}", index, publisherReturns, mandatory);
+        //消息回调
+        //开启强制回调
+        if (mandatory && publisherReturns) {
+            rtBdBuilder.addPropertyValue("mandatory", template.getMandatory());
+            if (StringUtils.isNotEmpty(returnCallbackBeanName)) {
+                //设置消息回调
+                rtBdBuilder.addPropertyReference("returnCallback", returnCallbackBeanName);
+            }
+        }
+        Retry retry = rabbitProperties.getTemplate().getRetry();
+        if (retry.isEnabled()) {
+            String srpBeanName = "tmpSimpleRetryPolicy" + index;
+            String ebopBeanName = "tmpBackOffPolicy" + index;
+            String rtBeanName = "tmpRetryTemplate" + index;
+            this.registerTemplateRetryTemplate(
+                    beanDefinitionRegistry,
+                    srpBeanName,
+                    ebopBeanName,
+                    rtBeanName,
+                    retry.getMaxAttempts(),
+                    retry.getMultiplier(),
+                    retry.getMaxInterval());
+            rtBdBuilder.addPropertyReference("retryTemplate", rtBeanName);
+        }
+        Duration receiveTimeout = template.getReceiveTimeout();
+        if (Objects.nonNull(receiveTimeout)) {
+            rtBdBuilder.addPropertyValue("receiveTimeout", receiveTimeout.toMillis());
+        }
+        Duration replyTimeout = template.getReplyTimeout();
+        if (Objects.nonNull(replyTimeout)) {
+            rtBdBuilder.addPropertyValue("replyTimeout", replyTimeout.toMillis());
+        }
+        /**
+         * 这个template的交换机、路由键、默认队列--在开启了重试,当达到重试次数之后,消息将会发送到一个备份交换机和队列
+         * 防止消息投递丢失
+         */
+        String exchange = template.getExchange();
+        if (StringUtils.isNotBlank(exchange)) {
+            rtBdBuilder.addPropertyValue("exchange", exchange);
+        }
+        String routingKey = template.getRoutingKey();
+        if (StringUtils.isNotBlank(routingKey)) {
+            rtBdBuilder.addPropertyValue("routingKey", routingKey);
+        }
+        String defaultReceiveQueue = template.getDefaultReceiveQueue();
+        if (StringUtils.isNotBlank(defaultReceiveQueue)) {
+            rtBdBuilder.addPropertyValue("defaultReceiveQueue", defaultReceiveQueue);
+        }
+        String rabbitTemplateBeanName = RabbitTemplate.class.getName() + index;
+        if (!beanDefinitionRegistry.containsBeanDefinition(rabbitTemplateBeanName)) {
+            beanDefinitionRegistry.registerBeanDefinition(rabbitTemplateBeanName, rtBdBuilder.getBeanDefinition());
+            log.info("zlf.RabbitTemplate注册完成,beanName:{}", rabbitTemplateBeanName);
+        }
+        return rabbitTemplateBeanName;
+    }
+
+    /**
+     * 注册的RetryTemplate的bean定义
+     *
+     * @param beanDefinitionRegistry
+     * @param srpBeanName
+     * @param ebopBeanName
+     * @param rtBeanName
+     * @param maxAttempts
+     * @param multiplier
+     * @param maxInterval
+     */
+    private void registerTemplateRetryTemplate(BeanDefinitionRegistry beanDefinitionRegistry,
+                                               String srpBeanName,
+                                               String ebopBeanName,
+                                               String rtBeanName,
+                                               int maxAttempts,
+                                               double multiplier,
+                                               Duration maxInterval) {
+        if (!beanDefinitionRegistry.containsBeanDefinition(srpBeanName)) {
+            BeanDefinitionBuilder tmpBdb = BeanDefinitionBuilder.genericBeanDefinition(SimpleRetryPolicy.class)
+                    .addPropertyValue("maxAttempts", maxAttempts);
+            beanDefinitionRegistry.registerBeanDefinition(srpBeanName, tmpBdb.getBeanDefinition());
+        }
+        if (!beanDefinitionRegistry.containsBeanDefinition(ebopBeanName)) {
+            BeanDefinitionBuilder ebopBdb = BeanDefinitionBuilder.genericBeanDefinition(ExponentialBackOffPolicy.class);
+            ebopBdb.addPropertyValue("multiplier", multiplier);
+            if (Objects.nonNull(maxInterval)) {
+                ebopBdb.addPropertyValue("maxInterval", maxInterval.toMillis());
+            }
+            beanDefinitionRegistry.registerBeanDefinition(ebopBeanName, ebopBdb.getBeanDefinition());
+        }
+        if (!beanDefinitionRegistry.containsBeanDefinition(rtBeanName)) {
+            BeanDefinitionBuilder rtBdb = BeanDefinitionBuilder.genericBeanDefinition(RetryTemplate.class);
+            rtBdb.addPropertyReference("retryPolicy", srpBeanName);
+            rtBdb.addPropertyReference("backOffPolicy", ebopBeanName);
+            beanDefinitionRegistry.registerBeanDefinition(rtBeanName, rtBdb.getBeanDefinition());
         }
     }
 
@@ -338,34 +599,80 @@ public class ZlfRabbitMqRegistrar implements ImportBeanDefinitionRegistrar, Envi
     }
 
     /**
+     * 注册交换机、对列及绑定关系
+     *
+     * @param rabbitProperties
+     * @param i
+     */
+    private void registerExchangeQueue(BeanDefinitionRegistry beanDefinitionRegistry, RabbitProperties rabbitProperties, Integer i, List<EqbBeanInfo> eqbBeanInfos) {
+        List<ExchangeQueueDto> eqs = rabbitProperties.getEqs();
+        if (CollectionUtil.isNotEmpty(eqs)) {
+            for (int j = 0; j < eqs.size(); j++) {
+                String bindingIndex = "" + i + j;
+                log.info("zlf.bindingIndex:{}", bindingIndex);
+                ExchangeQueueDto exchangeQueueDto = eqs.get(j);
+                log.info("zlf.exchangeQueueDto:{}", JSON.toJSONString(exchangeQueueDto));
+                String functionType = exchangeQueueDto.getFunctionType();
+                log.info("zlf.functionType:{}", functionType);
+                if (FunctionTypeEnum.NORMAL.getFunctionType().equals(functionType)) {
+                    this.createRelationship(beanDefinitionRegistry, FunctionTypeEnum.NORMAL, exchangeQueueDto, bindingIndex, false, eqbBeanInfos);
+                } else if (FunctionTypeEnum.DELAY.getFunctionType().equals(functionType)) {
+                    Integer delayType = exchangeQueueDto.getDelayType();
+                    log.info("zlf.delayType:{}", delayType);
+                    if (DelayTypeEnum.ONE.getDelayType().equals(delayType)) {
+                        //延迟插件实现延迟队列
+                        String exchangeType = exchangeQueueDto.getExchangeType();
+                        if (!ExchangeTypeEnum.CUSTOM.getExchangeType().equals(exchangeType)) {
+                            throw new RuntimeException("延迟插件实现延迟队列交换机类型exchangeType必须定义为:custom");
+                        }
+                        this.createRelationship(beanDefinitionRegistry, FunctionTypeEnum.DELAY, exchangeQueueDto, bindingIndex, false, eqbBeanInfos);
+                    } else if (DelayTypeEnum.TWO.getDelayType().equals(delayType)) {
+                        //TTL + 死信队列实现延迟队列
+                        this.createRelationship(beanDefinitionRegistry, FunctionTypeEnum.DELAY, exchangeQueueDto, bindingIndex, false, eqbBeanInfos);
+                    } else if (DelayTypeEnum.THREE.getDelayType().equals(delayType)) {
+                        //延迟交换机 + 消息设置setHeader("x-delay", xxx)
+                        this.createRelationship(beanDefinitionRegistry, FunctionTypeEnum.DELAY, exchangeQueueDto, bindingIndex, true, eqbBeanInfos);
+                    }
+                }
+            }
+        }
+    }
+
+    /**
      * 创建关系
      *
      * @param functionTypeEnum
      * @param exchangeQueueDto
-     * @param rabbitService
-     * @param rabbitAdmin
      * @param bindingIndex
      */
-    private void createRelationship(FunctionTypeEnum functionTypeEnum, ExchangeQueueDto exchangeQueueDto, RabbitService rabbitService, RabbitAdmin rabbitAdmin, String bindingIndex, Boolean isDelayed) {
+    private void createRelationship(
+            BeanDefinitionRegistry beanDefinitionRegistry,
+            FunctionTypeEnum functionTypeEnum,
+            ExchangeQueueDto exchangeQueueDto,
+            String bindingIndex,
+            Boolean isDelayed,
+            List<EqbBeanInfo> eqbBeanInfos) {
         String exchangeName = exchangeQueueDto.getExchangeName();
         String exchangeType = exchangeQueueDto.getExchangeType();
+        Boolean exchangeDurable = exchangeQueueDto.getExchangeDurable();
+        Boolean exchangeAutoDelete = exchangeQueueDto.getExchangeAutoDelete();
         HashMap<String, Object> exchangeArgs = exchangeQueueDto.getExchangeArgs();
-        log.info("zlf" + functionTypeEnum.getFunctionType() + ".exchangeName:{},exchangeType:{},exchangeArgs:{}", exchangeName, exchangeType, JSON.toJSONString(exchangeArgs));
-        AbstractExchange exchange1 = rabbitService.createExchange(rabbitAdmin, exchangeName, exchangeType, exchangeArgs, isDelayed);
-        exchangeName = exchangeName + bindingIndex;
-        ((ConfigurableBeanFactory) this.beanFactory).registerSingleton(exchangeName, exchange1);
-        log.info("zlf." + functionTypeEnum.getFunctionType() + ".Exchange注册完成,beanName:{}", exchangeName);
         String queueName = exchangeQueueDto.getQueueName();
+        Boolean queueDurable = exchangeQueueDto.getQueueDurable();
+        Boolean queueExclusive = exchangeQueueDto.getQueueExclusive();
+        Boolean queueAutoDelete = exchangeQueueDto.getQueueAutoDelete();
         HashMap<String, Object> queueArgs = exchangeQueueDto.getQueueArgs();
-        String routingKey1 = exchangeQueueDto.getRoutingKey();
-        log.info("zlf." + functionTypeEnum.getFunctionType() + ".queueName:{},queueArgs:{},routingKey1:{}", queueName, JSON.toJSONString(queueArgs), routingKey1);
-        Queue queue = rabbitService.createQueue(rabbitAdmin, queueName, queueArgs);
-        queueName = queueName + bindingIndex;
-        ((ConfigurableBeanFactory) this.beanFactory).registerSingleton(queueName, queue);
-        log.info("zlf." + functionTypeEnum.getFunctionType() + ".Queue注册完成,beanName:{}", queueName);
-        Binding binding = rabbitService.binding(rabbitAdmin, exchange1, queue, routingKey1);
-        ((ConfigurableBeanFactory) this.beanFactory).registerSingleton(Binding.class.getName() + bindingIndex, binding);
-        log.info("zlf." + functionTypeEnum.getFunctionType() + ".Binding注册完成bindingIndex:{},beanName:{}", bindingIndex, Binding.class.getName() + bindingIndex);
+        log.info("zlf.createRelationship.exchangeQueueDto:{}", JSON.toJSONString(exchangeQueueDto));
+        String exchangeBeanName = exchangeName + bindingIndex;
+        if (!beanDefinitionRegistry.containsBeanDefinition(exchangeBeanName)) {
+            Class exchangeClass = this.getAbstractExchangeClass(exchangeType);
+            if (Objects.isNull(exchangeClass)) {
+                throw new RuntimeException("exchangeName:" + exchangeName + "未匹配到交换机类型class");
+            }
+            BeanDefinition exchangeBeanDefinition = this.getExchangeBeanDefinition(exchangeName, exchangeDurable, exchangeAutoDelete, exchangeArgs, exchangeClass, isDelayed);
+            beanDefinitionRegistry.registerBeanDefinition(exchangeBeanName, exchangeBeanDefinition);
+            log.info("zlf." + functionTypeEnum.getFunctionType() + ".Exchange注册完成,beanName:{}", exchangeName);
+        }
         Integer delayType = exchangeQueueDto.getDelayType();
         if (DelayTypeEnum.TWO.getDelayType().equals(delayType)) {
             String dlxExchangeName = exchangeQueueDto.getDlxExchangeName();
@@ -376,111 +683,249 @@ public class ZlfRabbitMqRegistrar implements ImportBeanDefinitionRegistrar, Envi
             if (StringUtils.isEmpty(dlxExchangeType)) {
                 throw new RuntimeException("TTL + 死信队列实现延迟队列配置参数dlxExchangeType不为空!");
             }
-            AbstractExchange exchange2 = rabbitService.createExchange(rabbitAdmin, dlxExchangeName, dlxExchangeType, exchangeArgs, false);
-            dlxExchangeName = dlxExchangeName + bindingIndex;
-            ((ConfigurableBeanFactory) this.beanFactory).registerSingleton(dlxExchangeName, exchange2);
-            log.info("zlf.TTL + 死信队列实现延迟队列,死信交换机注册完成,beanName:{}", dlxExchangeName);
+            Boolean dlxExchangeDurable = exchangeQueueDto.getDlxExchangeDurable();
+            Boolean dlxExchangeAutoDelete = exchangeQueueDto.getDlxExchangeAutoDelete();
+            String dlxExchangeBeanName = dlxExchangeName + bindingIndex;
+            if (!beanDefinitionRegistry.containsBeanDefinition(dlxExchangeBeanName)) {
+                Class dlxExchangeClass = this.getAbstractExchangeClass(exchangeType);
+                if (Objects.isNull(dlxExchangeClass)) {
+                    throw new RuntimeException("dlxExchangeName:" + dlxExchangeName + "未匹配到交换机类型class");
+                }
+                BeanDefinition dlxExchangeBeanDefinition = this.getExchangeBeanDefinition(dlxExchangeName, dlxExchangeDurable, dlxExchangeAutoDelete, exchangeArgs, dlxExchangeClass, isDelayed);
+                beanDefinitionRegistry.registerBeanDefinition(dlxExchangeBeanName, dlxExchangeBeanDefinition);
+                log.info("zlf.TTL + 死信队列实现延迟队列,死信交换机注册完成,beanName:{}", dlxExchangeBeanName);
+            }
             String dlxQueueName = exchangeQueueDto.getDlxQueueName();
-            Queue queue2 = rabbitService.createQueue(rabbitAdmin, dlxQueueName, null);
-            dlxQueueName = dlxQueueName + bindingIndex;
-            ((ConfigurableBeanFactory) this.beanFactory).registerSingleton(dlxQueueName, queue2);
-            log.info("zlf.TTL + 死信队列实现延迟队列,死信队列注册完成,beanName:{}", dlxQueueName);
+            Boolean dlxQueueDurable = exchangeQueueDto.getDlxQueueDurable();
+            Boolean dlxQueueExclusive = exchangeQueueDto.getDlxQueueExclusive();
+            Boolean dlxQueueAutoDelete = exchangeQueueDto.getDlxQueueAutoDelete();
+            String dlxQueueBeanName = dlxQueueName + bindingIndex;
+            if (!beanDefinitionRegistry.containsBeanDefinition(dlxQueueBeanName)) {
+                BeanDefinition dlxQueueBeanDefinition = this.getQueueBeanDefinition(dlxQueueName, dlxQueueDurable, dlxQueueExclusive, dlxQueueAutoDelete, new HashMap<>());
+                beanDefinitionRegistry.registerBeanDefinition(dlxQueueBeanName, dlxQueueBeanDefinition);
+                log.info("zlf.TTL + 死信队列实现延迟队列,死信队列注册完成,beanName:{}", dlxQueueBeanName);
+            }
             String dlxKey = exchangeQueueDto.getDlxKey();
-            Binding binding2 = rabbitService.binding(rabbitAdmin, exchange2, queue2, dlxKey);
-            String dlxBeanName = "dlx" + Binding.class.getName() + bindingIndex + 1;
-            ((ConfigurableBeanFactory) this.beanFactory).registerSingleton(dlxBeanName, binding2);
-            log.info("zlf.TTL + 死信队列实现延迟队列,死信交换机绑定队列的绑定关系注册完成,beanName:{}", dlxBeanName);
+            String dlxBindingBeanName = "dlx" + Binding.class.getName() + bindingIndex + 1;
+            if (!beanDefinitionRegistry.containsBeanDefinition(dlxBindingBeanName)) {
+                BeanDefinition dlxBindingBeanDefinition = this.getBindingBeanDefinition(dlxQueueName, dlxExchangeName, dlxKey);
+                beanDefinitionRegistry.registerBeanDefinition(dlxBindingBeanName, dlxBindingBeanDefinition);
+                log.info("zlf.TTL + 死信队列实现延迟队列,死信交换机绑定队列的绑定关系注册完成,beanName:{}", dlxBindingBeanName);
+            }
+            EqbBeanInfo dlEqbBeanInfo = new EqbBeanInfo();
+            dlEqbBeanInfo.setExchangeBeanName(dlxExchangeBeanName);
+            dlEqbBeanInfo.setQueueBeanName(dlxQueueBeanName);
+            dlEqbBeanInfo.setBindingBeanName(dlxBindingBeanName);
+            eqbBeanInfos.add(dlEqbBeanInfo);
+            queueArgs.put("x-dead-letter-exchange", dlxExchangeName);
+            queueArgs.put("x-dead-letter-routing-key", dlxKey);
         }
-    }
-
-    private Map<String, String> createErrorExchangeQueueRelationship(String index, RabbitService rabbitService, RabbitAdmin rabbitAdmin) {
-        Map<String, String> resultMap = new HashMap<>();
-        String exchangeName = ErrorExchangeQueueInfo.ERROR_EXCHANGE_PREFIX + index;
-        AbstractExchange exchange = rabbitService.createExchange(rabbitAdmin, exchangeName, ErrorExchangeQueueInfo.ERROR_EXCHANGE_TYPE, null, false);
-        ((ConfigurableBeanFactory) this.beanFactory).registerSingleton(exchangeName, exchange);
-        log.info("zlf.ErrorExchange注册完成,beanName:{}", exchangeName);
-        String queueName = ErrorExchangeQueueInfo.ERROR_QUEUE_PREFIX + index;
-        Queue queue = rabbitService.createQueue(rabbitAdmin, queueName, null);
-        ((ConfigurableBeanFactory) this.beanFactory).registerSingleton(queueName, queue);
-        log.info("zlf.ErrorQueue注册完成,beanName:{}", queueName);
-        String errorRoutingKey = ErrorExchangeQueueInfo.ERROR_KEY_PREFIX + index;
-        log.info("zlf.errorRoutingKey:{}", errorRoutingKey);
-        Binding errorBinding = rabbitService.binding(rabbitAdmin, exchange, queue, errorRoutingKey);
-        String errorBingBeanName = ErrorExchangeQueueInfo.ERROR_BINDING_BANE_NAME_PREFIX + Binding.class.getSimpleName() + index;
-        ((ConfigurableBeanFactory) this.beanFactory).registerSingleton(errorBingBeanName, errorBinding);
-        log.info("zlf.ErrorBing注册完成,beanName:{}", errorBingBeanName);
-        resultMap.put("errorExchange", exchangeName);
-        resultMap.put("errorRoutingKey", errorRoutingKey);
-        return resultMap;
+        log.info("zlf.createRelationship.queueArgs:{}", JSON.toJSONString(queueArgs));
+        String routingKey = exchangeQueueDto.getRoutingKey();
+        String queueBeanName = queueName + bindingIndex;
+        if (!beanDefinitionRegistry.containsBeanDefinition(queueBeanName)) {
+            BeanDefinition queueBeanDefinition = this.getQueueBeanDefinition(queueName, queueDurable, queueExclusive, queueAutoDelete, queueArgs);
+            beanDefinitionRegistry.registerBeanDefinition(queueBeanName, queueBeanDefinition);
+            log.info("zlf." + functionTypeEnum.getFunctionType() + ".Queue注册完成,beanName:{}", queueName);
+        }
+        String bindingBeanName = Binding.class.getName() + bindingIndex;
+        if (!beanDefinitionRegistry.containsBeanDefinition(bindingBeanName)) {
+            BeanDefinition bindingBeanDefinition = this.getBindingBeanDefinition(queueName, exchangeName, routingKey);
+            beanDefinitionRegistry.registerBeanDefinition(bindingBeanName, bindingBeanDefinition);
+            log.info("zlf." + functionTypeEnum.getFunctionType() + ".Binding注册完成bindingIndex:{},beanName:{}", bindingIndex, Binding.class.getName() + bindingIndex);
+        }
+        EqbBeanInfo eqbBeanInfo = new EqbBeanInfo();
+        eqbBeanInfo.setExchangeBeanName(exchangeBeanName);
+        eqbBeanInfo.setQueueBeanName(queueBeanName);
+        eqbBeanInfo.setBindingBeanName(bindingBeanName);
+        eqbBeanInfos.add(eqbBeanInfo);
     }
 
     /**
-     * 设置RabbitListenerContainerFactoryProperty相关属性
+     * 获取ExchangeBeanDefinition
      *
-     * @param amqpContainer
-     * @param abstractRabbitListenerContainerFactory
-     * @param cachingConnectionFactory
-     * @param jackson2JsonMessageConverter
-     * @param rabbitTemplate
-     * @param errorExchangeQueueRelationship
+     * @param exchangeName
+     * @param exchangeDurable
+     * @param exchangeAutoDelete
+     * @param exchangeArgs
+     * @param exchangeClass
+     * @return
      */
-    private void setRabbitListenerContainerFactoryProperty(AmqpContainer amqpContainer, AbstractRabbitListenerContainerFactory abstractRabbitListenerContainerFactory, CachingConnectionFactory cachingConnectionFactory, Jackson2JsonMessageConverter jackson2JsonMessageConverter, RabbitTemplate rabbitTemplate, Map<String, String> errorExchangeQueueRelationship) {
-        //values.add("connectionFactory", cachingConnectionFactory);
-        abstractRabbitListenerContainerFactory.setConnectionFactory(cachingConnectionFactory);
-        //values.add("autoStartup", amqpContainer.isAutoStartup());
-        abstractRabbitListenerContainerFactory.setAutoStartup(amqpContainer.isAutoStartup());
-        //values.add("messageConverter", jackson2JsonMessageConverter);
-        abstractRabbitListenerContainerFactory.setMessageConverter(jackson2JsonMessageConverter);
-        if (Objects.nonNull(amqpContainer.getAcknowledgeMode())) {
-            //values.add("acknowledgeMode", amqpContainer.getAcknowledgeMode());
-            abstractRabbitListenerContainerFactory.setAcknowledgeMode(amqpContainer.getAcknowledgeMode());
+    private BeanDefinition getExchangeBeanDefinition(String exchangeName,
+                                                     Boolean exchangeDurable,
+                                                     Boolean exchangeAutoDelete,
+                                                     HashMap<String, Object> exchangeArgs,
+                                                     Class exchangeClass,
+                                                     boolean delayed) {
+        if (Objects.isNull(delayed)) {
+            delayed = false;
         }
-        if (Objects.nonNull(amqpContainer.getPrefetch())) {
-            //values.add("prefetch", amqpContainer.getPrefetch());
-            abstractRabbitListenerContainerFactory.setPrefetchCount(amqpContainer.getPrefetch());
+        BeanDefinitionBuilder exchangeBeanBdBuilder = BeanDefinitionBuilder
+                .genericBeanDefinition(exchangeClass);
+        exchangeBeanBdBuilder.addConstructorArgValue(exchangeName);
+        if (Objects.equals(exchangeClass, CustomExchange.class)) {
+            exchangeBeanBdBuilder.addConstructorArgValue("x-delayed-message");
         }
-        if (Objects.nonNull(amqpContainer.getDefaultRequeueRejected())) {
-            //values.add("defaultRequeueRejected", amqpContainer.getDefaultRequeueRejected());
-            abstractRabbitListenerContainerFactory.setDefaultRequeueRejected(amqpContainer.getDefaultRequeueRejected());
+        exchangeBeanBdBuilder.addConstructorArgValue(exchangeDurable);
+        exchangeBeanBdBuilder.addConstructorArgValue(exchangeAutoDelete);
+        exchangeBeanBdBuilder.addConstructorArgValue(exchangeArgs);
+        if (delayed) {
+            exchangeBeanBdBuilder.addPropertyValue("delayed", true);
         }
-        if (Objects.nonNull(amqpContainer.getIdleEventInterval())) {
-            //values.add("idleEventInterval", amqpContainer.getIdleEventInterval());
-            abstractRabbitListenerContainerFactory.setIdleEventInterval(amqpContainer.getIdleEventInterval().toMillis());
+        return exchangeBeanBdBuilder.getBeanDefinition();
+    }
+
+    /**
+     * 获取QueueBeanDefinition
+     *
+     * @param queueName
+     * @param durable
+     * @param exclusive
+     * @param autoDelete
+     * @param args
+     * @return
+     */
+    private BeanDefinition getQueueBeanDefinition(String queueName,
+                                                  Boolean durable,
+                                                  Boolean exclusive,
+                                                  Boolean autoDelete,
+                                                  Map<String, Object> args) {
+        BeanDefinitionBuilder queueBeanBeanBdBuilder = BeanDefinitionBuilder
+                .genericBeanDefinition(Queue.class);
+        queueBeanBeanBdBuilder.addConstructorArgValue(queueName);
+        queueBeanBeanBdBuilder.addConstructorArgValue(durable);
+        queueBeanBeanBdBuilder.addConstructorArgValue(exclusive);
+        queueBeanBeanBdBuilder.addConstructorArgValue(autoDelete);
+        queueBeanBeanBdBuilder.addConstructorArgValue(args);
+        return queueBeanBeanBdBuilder.getBeanDefinition();
+    }
+
+    /**
+     * 获取BindingBeanDefinition
+     *
+     * @param queue
+     * @param exchange
+     * @param routingKey
+     * @return
+     */
+    private BeanDefinition getBindingBeanDefinition(String queue,
+                                                    String exchange,
+                                                    String routingKey) {
+        BeanDefinitionBuilder bindingBeanBeanBdBuilder = BeanDefinitionBuilder
+                .genericBeanDefinition(Binding.class)
+                .addConstructorArgValue(queue)
+                .addConstructorArgValue(Binding.DestinationType.QUEUE)
+                .addConstructorArgValue(exchange)
+                .addConstructorArgValue(routingKey)
+                .addConstructorArgValue(null);
+        return bindingBeanBeanBdBuilder.getBeanDefinition();
+    }
+
+    /**
+     * 根据交换机类型获取交换机Class类型
+     *
+     * @param exchangeType
+     * @return
+     */
+    private Class getAbstractExchangeClass(String exchangeType) {
+        if (ExchangeTypeEnum.DIRECT.getExchangeType().equals(exchangeType)) {
+            return DirectExchange.class;
+        } else if (ExchangeTypeEnum.TOPIC.getExchangeType().equals(exchangeType)) {
+            return TopicExchange.class;
+        } else if (ExchangeTypeEnum.FANOUT.getExchangeType().equals(exchangeType)) {
+            return FanoutExchange.class;
+        } else if (ExchangeTypeEnum.HEADERS.getExchangeType().equals(exchangeType)) {
+            return HeadersExchange.class;
+        } else if (ExchangeTypeEnum.SYSTEM.getExchangeType().equals(exchangeType)) {
+            return HeadersExchange.class;
+        } else if (ExchangeTypeEnum.CUSTOM.getExchangeType().equals(exchangeType)) {
+            //延迟插件方式实现延迟队列,交换机类型必须定义为:CustomExchange
+            return CustomExchange.class;
         }
-        //values.add("missingQueuesFatal", amqpContainer.isMissingQueuesFatal());
-        abstractRabbitListenerContainerFactory.setMissingQueuesFatal(amqpContainer.isMissingQueuesFatal());
-        ListenerRetry retry2 = amqpContainer.getRetry();
-        if (retry2.isEnabled()) {
-            RetryInterceptorBuilder<?, ?> builder = (retry2.isStateless()) ? RetryInterceptorBuilder.stateless()
-                    : RetryInterceptorBuilder.stateful();
-            RetryTemplate retryTemplate = new RetryTemplate();
-            SimpleRetryPolicy policy = new SimpleRetryPolicy();
-            retryTemplate.setRetryPolicy(policy);
-            policy.setMaxAttempts(retry2.getMaxAttempts());
-            ExponentialBackOffPolicy backOffPolicy = new ExponentialBackOffPolicy();
-            backOffPolicy.setMultiplier(retry2.getMultiplier());
-            if (Objects.nonNull(retry2.getMaxInterval())) {
-                backOffPolicy.setMaxInterval(retry2.getMaxInterval().toMillis());
+        return null;
+    }
+
+    /**
+     * 每一全局搞一个即可
+     *
+     * @param i
+     * @return
+     */
+    private void registerErrorExchangeQueue(BeanDefinitionRegistry beanDefinitionRegistry, Integer i, List<EqbBeanInfo> eqbBeanInfos) {
+        String errorExchangeName = ErrorExchangeQueueInfo.ERROR_EXCHANGE_PREFIX + i;
+        log.info("zlf.errorExchangeName:{}", errorExchangeName);
+        if (!beanDefinitionRegistry.containsBeanDefinition(errorExchangeName)) {
+            BeanDefinition exchangeBeanDefinition = this.getExchangeBeanDefinition(errorExchangeName, true, false, new HashMap<>(), DirectExchange.class, false);
+            beanDefinitionRegistry.registerBeanDefinition(errorExchangeName, exchangeBeanDefinition);
+            log.info("zlf.ErrorExchange注册完成,beanName:{}", errorExchangeName);
+        }
+        String errorQueueName = ErrorExchangeQueueInfo.ERROR_QUEUE_PREFIX + i;
+        log.info("zlf.errorQueueName:{}", errorQueueName);
+        if (!beanDefinitionRegistry.containsBeanDefinition(errorQueueName)) {
+            BeanDefinition queueBeanDefinition = this.getQueueBeanDefinition(errorQueueName, true, false, false, new HashMap<>());
+            beanDefinitionRegistry.registerBeanDefinition(errorQueueName, queueBeanDefinition);
+            log.info("zlf.ErrorQueue注册完成,beanName:{}", errorQueueName);
+        }
+        String errorRoutingKey = ErrorExchangeQueueInfo.ERROR_KEY_PREFIX + i;
+        if (!beanDefinitionRegistry.containsBeanDefinition(errorRoutingKey)) {
+            BeanDefinition bindingBeanDefinition = this.getBindingBeanDefinition(errorQueueName, errorExchangeName, errorRoutingKey);
+            beanDefinitionRegistry.registerBeanDefinition(errorRoutingKey, bindingBeanDefinition);
+            log.info("zlf.ErrorBing注册完成,beanName:{}", errorRoutingKey);
+        }
+        EqbBeanInfo errorEqbBeanInfo = new EqbBeanInfo();
+        errorEqbBeanInfo.setExchangeBeanName(errorExchangeName);
+        errorEqbBeanInfo.setQueueBeanName(errorQueueName);
+        errorEqbBeanInfo.setBindingBeanName(errorRoutingKey);
+        eqbBeanInfos.add(errorEqbBeanInfo);
+    }
+
+    /**
+     * 注册默认交换、队列及绑定关系
+     *
+     * @param
+     * @return
+     */
+    private void registerDefaultExchangeQueue(BeanDefinitionRegistry beanDefinitionRegistry, RabbitProperties rabbitProperties, Integer i, List<EqbBeanInfo> eqbBeanInfos) {
+        String defaultExchangeName = rabbitProperties.getTemplate().getExchange();
+        String defaultReceiveQueueName = rabbitProperties.getTemplate().getDefaultReceiveQueue();
+        String defaultRoutingKey = rabbitProperties.getTemplate().getRoutingKey();
+        log.info("registerDefaultExchangeQueue.defaultExchange:{},defaultReceiveQueue:{},defaultRoutingKey:{}", defaultExchangeName, defaultReceiveQueueName, defaultRoutingKey);
+        if (StringUtils.isNotEmpty(defaultExchangeName)
+                && StringUtils.isNotEmpty(defaultReceiveQueueName)
+                && StringUtils.isNotEmpty(defaultRoutingKey)) {
+            String defaultExchangeBeanName = defaultExchangeName + i;
+            if (!beanDefinitionRegistry.containsBeanDefinition(defaultExchangeBeanName)) {
+                BeanDefinition defaultExchangeBeanDefinition = this.getExchangeBeanDefinition(defaultExchangeName, true, false, new HashMap<>(), DirectExchange.class, false);
+                beanDefinitionRegistry.registerBeanDefinition(defaultExchangeBeanName, defaultExchangeBeanDefinition);
+                log.info("zlf.defaultExchange注册完成,beanName:{}", defaultExchangeName);
             }
-            builder.retryOperations(retryTemplate);
-            /**
-             * 在开启重试模式后，重试次数耗尽，如果消息依然失败，则需要有MessageRecovery接口来处理，它包含三种不同的实现：
-             *
-             * RejectAndDontRequeueRecoverer：重试耗尽后，直接reject，【丢弃消息】【默认】就是这种方式
-             * ImmediateRequeueMessageRecoverer：重试耗尽后，返回nack，消息重新入队（Immediate立刻重入队）（但是频率比没有配置消费失败重载机制低一些）
-             * RepublishMessageRecoverer（推荐）：重试耗尽后，将失败消息投递到指定的交换机
-             */
-            //消息接受拒绝后发送到异常队列
-            String errorExchange = errorExchangeQueueRelationship.get("errorExchange");
-            String errorRoutingKey = errorExchangeQueueRelationship.get("errorRoutingKey");
-            MessageRecoverer recoverer = new RepublishMessageRecoverer(rabbitTemplate, errorExchange, errorRoutingKey);
-            log.info("zlf.MessageRecoverer.errorExchange:{},errorRoutingKey:{}", errorExchange, errorRoutingKey);
-            builder.recoverer(recoverer);
-            //values.add("adviceChain", builder.build());
-            abstractRabbitListenerContainerFactory.setAdviceChain(builder.build());
+            String defaultReceiveQueueBeanName = defaultReceiveQueueName + i;
+            if (!beanDefinitionRegistry.containsBeanDefinition(defaultReceiveQueueBeanName)) {
+                BeanDefinition defaultBeanDefinition = this.getQueueBeanDefinition(defaultReceiveQueueName, true, false, false, new HashMap<>());
+                beanDefinitionRegistry.registerBeanDefinition(defaultReceiveQueueBeanName, defaultBeanDefinition);
+                log.info("zlf.defaultReceiveQueue注册完成,beanName:{}", defaultReceiveQueueName);
+            }
+            String defaultBingBeanName = "default" + Binding.class.getSimpleName() + i;
+            if (!beanDefinitionRegistry.containsBeanDefinition(defaultBingBeanName)) {
+                BeanDefinition defaultBindingBeanDefinition = this.getBindingBeanDefinition(defaultReceiveQueueName, defaultExchangeName, defaultRoutingKey);
+                beanDefinitionRegistry.registerBeanDefinition(defaultBingBeanName, defaultBindingBeanDefinition);
+                log.info("zlf.defaultBinding注册完成,beanName:{}", defaultBingBeanName);
+            }
+            EqbBeanInfo defaultEqbBeanInfo = new EqbBeanInfo();
+            defaultEqbBeanInfo.setExchangeBeanName(defaultExchangeBeanName);
+            defaultEqbBeanInfo.setQueueBeanName(defaultReceiveQueueBeanName);
+            defaultEqbBeanInfo.setBindingBeanName(defaultBingBeanName);
+            eqbBeanInfos.add(defaultEqbBeanInfo);
         }
     }
 
+    /**
+     * 连接工厂
+     *
+     * @param properties
+     * @return
+     * @throws Exception
+     */
     private RabbitConnectionFactoryBean getRabbitConnectionFactoryBean(RabbitProperties properties)
             throws Exception {
         PropertyMapper map = PropertyMapper.get();
@@ -517,16 +962,23 @@ public class ZlfRabbitMqRegistrar implements ImportBeanDefinitionRegistrar, Envi
     public void setEnvironment(Environment environment) {
         // 通过Binder将environment中的值转成对象
         rabbitConfig = Binder.get(environment).bind(getPropertiesPrefix(RabbitConfig.class), RabbitConfig.class).get();
-        exchangeQueueConfig = Binder.get(environment).bind(getPropertiesPrefix(ExchangeQueueConfig.class), ExchangeQueueConfig.class).get();
     }
 
     private String getPropertiesPrefix(Class<?> tClass) {
         return Objects.requireNonNull(AnnotationUtils.getAnnotation(tClass, ConfigurationProperties.class)).prefix();
     }
 
+
     @Override
-    public void setBeanFactory(BeanFactory beanFactory) throws BeansException {
-        this.beanFactory = beanFactory;
+    public void setApplicationContext(ApplicationContext applicationContext) throws BeansException {
+        log.info("========ZlfRabbitMqRegistrar.容器已经启动完成!==========");
+        this.applicationContext = applicationContext;
     }
+
+    @Override
+    public void afterPropertiesSet() throws Exception {
+
+    }
+
 
 }
